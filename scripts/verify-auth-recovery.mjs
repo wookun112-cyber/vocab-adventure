@@ -17,7 +17,7 @@ function fixture(){
   }
   return nodes.get(id);
  };
- const ctx=vm.createContext({studyHistory,AbortController,AbortSignal,URL,Request,AUTHORED_REVISION:authoredPolicy.AUTHORED_REVISION,authoredQuestionValid:authoredPolicy.authoredQuestionValid,sentenceUseQuestionValid,DELIVERY_POLICY,localPracticeQuestion,console,Date,Math,Map,Set,Promise,
+ const ctx=vm.createContext({studyHistory,AbortController,AbortSignal,URL,Request,AUTHORED_OWNER:authoredPolicy.AUTHORED_OWNER,AUTHORED_REVISION:authoredPolicy.AUTHORED_REVISION,authoredQuestionValid:authoredPolicy.authoredQuestionValid,sentenceUseQuestionValid,DELIVERY_POLICY,localPracticeQuestion,console,Date,Math,Map,Set,Promise,
   setTimeout(fn,delay){if(delay===12000){const id=Symbol('login-deadline');timers.set(id,fn);return id}return setTimeout(fn,delay)},
   clearTimeout(id){if(timers.has(id))timers.delete(id);else clearTimeout(id)},
   fetch:(input,options)=>new Promise((resolve,reject)=>fetches.push({input,options,resolve,reject})),

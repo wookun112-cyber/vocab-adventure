@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {rows} from './build-level-nine-bank.mjs';
 import {AUTHORED_OWNER,authoredQuestionValid} from '../lib/authored-policy.js';
 import {authoredQuestion,authoredEntry} from '../api/authored-bank.js';
@@ -35,6 +37,6 @@ assert.equal(copiedUsageExample('친구의 의견을 존중했다!',['친구의 
 assert.equal(copiedUsageExample('내 의견은 공원을 깨끗이 쓰자는 것이다.',['친구의 의견을 존중했다.']),false);
 const packet=await prepare({id:'nine',kind:'daily',account:AUTHORED_OWNER,profile:'test',learner:{difficulty:9,words:{}},curriculum:[],catalog:{}},'test',async()=>{throw Error('Stage nine must not generate live questions')},async()=>true);
 assert.equal(packet.ready.length,packet.plans.length);assert.ok(packet.plans.some(p=>p.w.band===9));
-fs.writeFileSync('/tmp/vocab-nine-receipts.json',JSON.stringify(receipts));
-fs.writeFileSync('/tmp/vocab-recall-receipt.json',JSON.stringify({question:recall,plan}));
+fs.writeFileSync(join(tmpdir(),'vocab-nine-receipts.json'),JSON.stringify(receipts));
+fs.writeFileSync(join(tmpdir(),'vocab-recall-receipt.json'),JSON.stringify({question:recall,plan}));
 console.log('Audit bank verified: 27/270, distinct passages, hidden-target recall after exhaustion, 7/30-day evidence, tamper rejection and a complete stage-nine packet without generation.');

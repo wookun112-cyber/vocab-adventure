@@ -4,6 +4,7 @@ import {waitUntil} from '@vercel/functions';
 import {createGradeDelivery} from '../lib/server/grade-delivery.js';
 import {requireGradingAccount,authorizeGradeTask} from '../lib/server/grade-access.js';
 import {copiedUsageExample} from '../lib/learning-model.js';
+import {TEXTBOOK_TABLE,TEXTBOOK_FIELDS} from '../lib/textbook-contract.js';
 const SUPABASE_URL='https://qhqumfgbbsurgmlpyira.supabase.co';
 const SUPABASE_KEY='sb_publishable_c7R0cHF0-lY7D7MA9xJoog_x6BLpUMN';
 
@@ -179,10 +180,18 @@ export async function gradeRPC(auth,name,args,timeout=2500){
  }catch(error){failure=error.code||error.name||'unknown';throw error}
  finally{console.info(JSON.stringify({event:'vocab_grade_rpc',operation:name,elapsedMs:Date.now()-begun,code:failure}))}
 }
+async function lookupTextbookAssignment(auth,id) {
+ const url=new URL(SUPABASE_URL+'/rest/v1/'+TEXTBOOK_TABLE);
+ url.searchParams.set('select',TEXTBOOK_FIELDS);
+ url.searchParams.set('id','eq.'+id);
+ const response=await fetch(url,{headers:{apikey:SUPABASE_KEY,Authorization:auth},signal:AbortSignal.timeout(5000)});
+ if(!response.ok)throw Object.assign(Error('교과서 문장 과제를 확인하지 못했어요.'),{status:503,code:'textbook_assignment_unavailable'});
+ return (await response.json())[0] || null;
+}
 let reliableDelivery=null;
 export default async function handler(req,res){
  res.setHeader?.('Cache-Control','private, no-store');
- if(!reliableDelivery)reliableDelivery=createGradeDelivery({provider:createGradeProvider({request:gradeRequest,decode:parseGradeResponse}),verifyUser,runGrade,gradeRPC,gradeForRequest,authorizeAccount:requireGradingAccount,authorizeTask:authorizeGradeTask,deterministicGrade:exactWordGrade,keepAlive:waitUntil});
+ if(!reliableDelivery)reliableDelivery=createGradeDelivery({provider:createGradeProvider({request:gradeRequest,decode:parseGradeResponse}),verifyUser,runGrade,gradeRPC,gradeForRequest,authorizeAccount:requireGradingAccount,authorizeTask:(auth,p,rpc)=>authorizeGradeTask(auth,p,rpc,lookupTextbookAssignment),deterministicGrade:exactWordGrade,keepAlive:waitUntil});
  const started=Date.now();let code=200;
  const response={status(n){code=n;res.status(n);return this},json(value){console.info(JSON.stringify({event:'vocab_grade_delivery',status:code,code:value.code||null,cached:value.cached===true,cachePending:value.cachePending===true,elapsedMs:Date.now()-started}));return res.json(value);}};
  return reliableDelivery(req,response);
