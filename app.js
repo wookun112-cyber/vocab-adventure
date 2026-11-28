@@ -1,4 +1,4 @@
-import {AUTHORED_REVISION,authoredQuestionValid} from './lib/authored-policy.js';
+import {AUTHORED_OWNER,AUTHORED_REVISION,authoredQuestionValid} from './lib/authored-policy.js';
 import {sentenceUseQuestionValid} from './lib/sentence-use-template.js';
 import {DELIVERY_POLICY,localPracticeQuestion} from './lib/local-delivery.js';
 import * as studyHistory from './lib/study-history.js';
@@ -2810,6 +2810,9 @@ async function applyAuth(sessionObj){
  const previousAccount=authUser?.id;
  const epoch=++authEpoch;loadedAccount=null;cloudBaseline=null;cloudLoadSaveDelayed=false;authUser=nextUser;
  $('authGate').classList.remove('hidden');
+ $('textbookHome')?.classList.add('hidden');
+ $('textbookExercise')?.classList.add('hidden');
+ textbookPractice?.reset();
  if(previousAccount!==nextUser?.id){
   vocabularyIndex={account:nextUser?.id||null,rows:[],loaded:false,loading:false,error:'',task:null};
   vocabularyFilter={band:0,query:'',status:'all',page:0};
@@ -2829,6 +2832,7 @@ async function applyAuth(sessionObj){
    const loaded=await cloudLoad(account,epoch);
    if(!loaded||epoch!==authEpoch||!canSaveLearning())return;
    $('authGate').classList.add('hidden');setMsg('');
+   $('textbookHome')?.classList.toggle('hidden',account!==AUTHORED_OWNER);
    if($('wordbook').classList.contains('active')&&wordbookView==='levels')loadVocabularyIndex();
    $('cloudPill').textContent=cloudLoadSaveDelayed?'저장 지연 · 기기 기록 유지':'클라우드 연결';$('cloudPill').classList.toggle('on',!cloudLoadSaveDelayed);
    setTimeout(async()=>{
@@ -2862,6 +2866,16 @@ function startVoice(){
  const r=new R();r.lang='ko-KR';r.interimResults=false;$('mic').classList.add('recording');$('mic').textContent='듣는 중…';
  r.interimResults=true;r.onspeechstart=()=>markStudyActivity();r.onresult=e=>{$('answer').value=Array.from(e.results).map(x=>x[0].transcript).join(' ');answerSource='voice';markStudyActivity()};r.onend=()=>{$('mic').classList.remove('recording');$('mic').textContent='🎤 음성 입력'};r.onerror=()=>{$('mic').classList.remove('recording');$('mic').textContent='🎤 음성 입력'};r.start();
 }
+let textbookPractice;
+if ($('textbookOpen')) $('textbookOpen').onclick=async()=>{
+ if (authUser?.id!==AUTHORED_OWNER || !canSaveLearning()) return;
+ show('textbook');
+ try {
+  const {mountTextbookPractice}=await import('./lib/textbook-practice.js');
+  textbookPractice??=mountTextbookPractice({client:sb,identity:()=>({id:authUser?.id,profile:state.selected})});
+  await textbookPractice.open();
+ } catch { $('textbookStatus').textContent='연습 화면을 열지 못했어요. 홈으로 돌아가 다시 열어 주세요.'; }
+};
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('installHint').textContent='지금 바로 앱으로 설치할 수 있어요.'});
 scheduleDailyLeague();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDailyLeague()});

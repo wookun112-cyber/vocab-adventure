@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {AUTHORED_OWNER} from '../lib/authored-policy.js';
 import {authoredCurriculum} from '../api/authored-bank.js';
 import {preflightNewTargets} from '../lib/server/bank-only-policy.js';
@@ -38,7 +39,7 @@ assert.ok(production.includes("if(error.code==='bank_supply_required'){clearTime
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'offline-bank-export-'));
 try{
  const out=path.join(dir,'bank.json');
- const check=spawnSync(process.execPath,[new URL('./export-offline-bank.mjs',import.meta.url).pathname,out],{encoding:'utf8',env:{...process.env,OPENAI_API_KEY:''}});
+ const check=spawnSync(process.execPath,[fileURLToPath(new URL('./export-offline-bank.mjs',import.meta.url)),out],{encoding:'utf8',env:{...process.env,OPENAI_API_KEY:''}});
  assert.equal(check.status,0,check.stderr);
  const saved=JSON.parse(fs.readFileSync(out,'utf8'));assert.equal(saved.questionCount,50);assert.equal(saved.paidGenerationCalls,0);assert.equal(saved.independentHumanReview,false);
 }finally{fs.rmSync(dir,{recursive:true,force:true})}

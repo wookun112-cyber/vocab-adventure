@@ -52,6 +52,33 @@
     <button data-go="wordbook" class="quick"><b>📚</b>레벨별 어휘</button>
     <button data-go="report" class="quick"><b>📊</b>부모 리포트</button>
   </div>
+  <div class="card hidden" id="textbookHome"><div class="row between wrap"><div><h2>교과서 어휘</h2><p class="muted">초등·중학 어휘를 골라 뜻과 쓰임을 연습해요.</p></div><button id="textbookOpen" type="button" class="secondary">교과서 어휘 열기</button></div></div>
+</section>
+
+<section id="textbook" class="screen">
+  <div class="row between"><h2>교과서 어휘</h2><button data-go="home" type="button" class="ghost">홈</button></div>
+  <section class="card" aria-label="연습할 어휘 선택">
+    <div class="actions">
+      <label>단계 <select id="textbookFilter"><option value="all">전체</option><option value="2">2단계</option><option value="3">3단계</option><option value="4">4단계</option><option value="5">5단계</option><option value="6">6단계</option><option value="7">7단계</option><option value="8">8단계</option><option value="9">9단계</option></select></label>
+      <label>어휘 <select id="textbookWords"></select></label>
+      <button id="textbookStart" type="button" class="primary" disabled>연습 시작</button>
+      <button id="textbookRetry" type="button" class="ghost">목록 다시 불러오기</button>
+    </div>
+    <p id="textbookStatus" role="status" class="muted"></p>
+  </section>
+  <section id="textbookExercise" class="card hidden" aria-labelledby="textbookCounter">
+    <h3 id="textbookCounter" class="tag"></h3>
+    <div id="textbookPrompt" class="question"></div>
+    <div id="textbookContext" class="context"></div>
+    <div id="textbookAnswers" class="options"></div>
+    <div id="textbookWriting" class="hidden">
+      <label for="textbookAnswer">내 문장</label>
+      <textarea id="textbookAnswer" maxlength="3000" rows="3"></textarea>
+      <button id="textbookSubmit" type="button" class="primary">채점하기</button>
+    </div>
+    <div id="textbookFeedback" role="status" class="feedback hidden"></div>
+    <button id="textbookNext" type="button" class="primary wide hidden">다음 문제</button>
+  </section>
 </section>
 
 <section id="intro" class="screen">
