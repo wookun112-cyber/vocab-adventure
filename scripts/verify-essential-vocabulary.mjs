@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {essentialArchive} from '../lib/server/essential-bank-data.js';
-import {ESSENTIAL_VOCABULARY,RESTORED_CORE_WORDS,LEVEL_ONE_RETIREMENT_ARCHIVE_WORDS,RETIRED_LEVEL_ONE_WORDS,GENERAL_SENSE_RESTORED_WORDS,calibratedWord,isLearningTarget,inTargetBand,isCoveragePlan,selectLevelReviews} from '../lib/learning-model.js';
+import {EDITORIAL_BANDS,ESSENTIAL_VOCABULARY,RESTORED_CORE_WORDS,LEVEL_ONE_RETIREMENT_ARCHIVE_WORDS,RETIRED_LEVEL_ONE_WORDS,GENERAL_SENSE_RESTORED_WORDS,calibratedWord,isLearningTarget,inTargetBand,isCoveragePlan,selectLevelReviews} from '../lib/learning-model.js';
 import {AUTHORED_REVISION,AUTHORED_ESSENTIAL_REVISION,AUTHORED_LEGACY_REVISION,AUTHORED_OWNER,authoredQuestionValid} from '../lib/authored-policy.js';
 import {authoredQuestion,authoredEntry,authoredStats,authoredCurriculum} from '../api/authored-bank.js';
 import {bankCompatible} from '../lib/question-bank.js';
@@ -25,7 +25,7 @@ for(const word of GENERAL_SENSE_RESTORED_WORDS){
 let checked=0;
 for(const row of rows){
  const w=calibratedWord({w:row.word,d:row.definition,band:row.band,cat:row.domain});
- assert.ok(isLearningTarget(w));assert.equal(w.d,row.definition);assert.equal(w.band,row.band);
+ assert.ok(isLearningTarget(w));assert.equal(w.d,row.definition);assert.equal(w.band,EDITORIAL_BANDS[row.word]??row.band);
  assert.deepEqual(row.questions.map(q=>q.type),['mc_context','mc_context','mc_context','mc_usage','mc_usage','mc_usage','subjective_recall','subjective_recall','subjective_recall','subjective_use']);
  const used=[];
  for(const type of ['mc_context','mc_usage','subjective_recall','subjective_use']){
