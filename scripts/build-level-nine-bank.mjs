@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import {gzipSync} from 'node:zlib';
 import assert from 'node:assert/strict';
 import {renderContext} from './build-level-five-six-bank.mjs';
-import {sentenceWritingTask,isLearningTarget} from '../lib/learning-model.js';
+import {sentenceWritingTask,isRecordedVocabulary} from '../lib/learning-model.js';
 export const revision='vocab-bank-20261014-level9-v1';
 const seeds=JSON.parse(fs.readFileSync(new URL('../database/level-nine-seeds.json',import.meta.url)));
 const curriculum=JSON.parse(fs.readFileSync(new URL('../database/level-nine-curriculum.json',import.meta.url)));
 assert.equal(seeds.length,27);assert.equal(new Set(seeds.map(s=>s.word)).size,27);
 export const rows=seeds.map(seed=>{
- const {word,distractors,labels,sentences}=seed,d=curriculum.find(w=>w.word===word);assert.ok(d&&isLearningTarget(word,d.domain,9));
+ const {word,distractors,labels,sentences}=seed,d=curriculum.find(w=>w.word===word);assert.ok(d&&isRecordedVocabulary(word,d.domain,9));
  assert.equal(sentences.length,9);assert.equal(new Set(sentences).size,9);assert.equal(new Set([word,...distractors]).size,5);assert.equal(new Set(labels).size,5);
  for(const s of sentences){assert.equal((s.match(/\{[^{}]+\}/g)||[]).length,1,word);assert.ok(s.includes('{'+word+'}'));}
  const row={...d,revision,example:renderContext(sentences[3],false),questions:[]};

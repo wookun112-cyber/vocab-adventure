@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import {AUTHORED_OWNER,authoredQuestionValid} from '../lib/authored-policy.js';
 import {authoredCurriculum,authoredEntry,choiceFeedbackStats,savedChoiceFeedback} from '../api/authored-bank.js';
 import {CHOICE_FEEDBACK_WORDS} from '../lib/server/choice-feedback.js';
-import {calibratedWord} from '../lib/learning-model.js';
+import {calibratedWord,isEditoriallyRetired} from '../lib/learning-model.js';
 import {hydrateFromBank} from '../lib/question-bank.js';
 import handler from '../api/choice-feedback.js';
 assert.deepEqual(choiceFeedbackStats,{questions:66,reasons:264,words:11});
 let tested=0,sample;
-for(const word of CHOICE_FEEDBACK_WORDS){
+for(const word of CHOICE_FEEDBACK_WORDS.filter(word=>!isEditoriallyRetired(word))){
  const row=authoredCurriculum(AUTHORED_OWNER).find(r=>r.word===word);assert.ok(row);
  const w=calibratedWord({w:row.word,d:row.definition,band:row.band,cat:row.domain});
  const learner={difficulty:w.band,words:{}};
@@ -32,7 +32,7 @@ for(const word of CHOICE_FEEDBACK_WORDS){
   }
  }
 }
-assert.equal(tested,66);
+assert.equal(tested,60);
 const oldFetch=globalThis.fetch;
 try{
  let calls=0;globalThis.fetch=async url=>{assert.ok(String(url).endsWith('/auth/v1/user'));calls++;return {ok:true,json:async()=>({id:AUTHORED_OWNER})}};
@@ -40,4 +40,4 @@ try{
  await handler({method:'POST',headers:{authorization:'Bearer test'},body:{question:sample}},res);
  assert.equal(res.code,200);assert.equal(res.body.reasons.length,4);assert.equal(res.body.paidGenerationCalls,0);assert.equal(calls,1);
 }finally{globalThis.fetch=oldFetch}
-console.log('Choice feedback PASS: 66 exact canonical questions, 264 option-specific explanations, shuffled-choice binding, old-checkpoint enrichment and tamper/account rejection, zero paid generation.');
+console.log('Choice feedback PASS: 60 active canonical questions, 240 option-specific explanations, shuffled-choice binding, old-checkpoint enrichment and tamper/account rejection, zero paid generation.');

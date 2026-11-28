@@ -5,9 +5,12 @@ import {authorizeGradeTask} from '../lib/server/grade-access.js';
 const row={id:'SSAC-2-056',word:'힐끗힐끗',definition:'곁눈으로 잠깐씩 보다',level:3,
   questions:[null,null,null,null,null,{slot:6,type:'subjective_use',studentAnswerGrading:'app_ai_only',prompt:'‘힐끗힐끗’을 넣어 문장을 써 보세요.'}]};
 const task=textbookWritingTask(row);
+const removed={...row,word:'날개'};
+assert.equal(textbookWritingTask(removed),null);
 const rpc=async()=>{throw Error('Textbook assignment must not touch the regular lesson')};
 const read=async(auth,id)=>{assert.equal(auth,'Bearer test');return id===row.id?row:null;};
 await authorizeGradeTask('Bearer test',task,rpc,read);
+await assert.rejects(authorizeGradeTask('Bearer test',{...task,targetWord:removed.word},rpc,async()=>removed),{code:'invalid_grade_task'});
 for (const change of [
   {question:'다른 문제'}, {definition:'다른 뜻'}, {targetWord:'다른 단어'}, {readerLevel:9},
   {acceptedAnswers:[row.word]}, {previousExamples:['다른 예문']},

@@ -9,9 +9,11 @@ import {localPracticeQuestion} from '../lib/local-delivery.js';
 import {sentenceUseQuestionValid} from '../lib/sentence-use-template.js';
 import {browserQuestion,passageKeys} from '../lib/prepared-plan.js';
 import {prepare} from '../api/prepare-worker.js';
-import {recordLearningEvidence,researchSchedule,masteryConfirmed,copiedUsageExample} from '../lib/learning-model.js';
+import {recordLearningEvidence,researchSchedule,masteryConfirmed,copiedUsageExample,isEditoriallyRetired} from '../lib/learning-model.js';
 const receipts=[];
-for(const row of rows){
+const activeRows=rows.filter(row=>!isEditoriallyRetired(row.word));
+assert.equal(activeRows.length,8);
+for(const row of activeRows){
  const used=[],learner={difficulty:9,words:{}},w={w:row.word,d:row.definition,band:9,cat:row.domain,source:'fixed'};
  for(const type of ['mc_context','mc_usage','subjective_recall','subjective_use'])for(let i=0;i<(type==='subjective_use'?1:3);i++){
   const item={id:type+i,word:row.word,type,readerLevel:9,review:true,band:9,definition:row.definition};
@@ -39,4 +41,4 @@ const packet=await prepare({id:'nine',kind:'daily',account:AUTHORED_OWNER,profil
 assert.equal(packet.ready.length,packet.plans.length);assert.ok(packet.plans.some(p=>p.w.band===9));
 fs.writeFileSync(join(tmpdir(),'vocab-nine-receipts.json'),JSON.stringify(receipts));
 fs.writeFileSync(join(tmpdir(),'vocab-recall-receipt.json'),JSON.stringify({question:recall,plan}));
-console.log('Audit bank verified: 27/270, distinct passages, hidden-target recall after exhaustion, 7/30-day evidence, tamper rejection and a complete stage-nine packet without generation.');
+console.log('Audit bank verified: 27 archived entries and 80 active slots, distinct passages, hidden-target recall after exhaustion, 7/30-day evidence, tamper rejection and a complete stage-nine packet without generation.');
