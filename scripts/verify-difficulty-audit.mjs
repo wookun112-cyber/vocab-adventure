@@ -4,14 +4,19 @@ import * as authoredPolicy from '../lib/authored-policy.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {ESSENTIAL_VOCABULARY,vocabularyBand,calibratedWord,selectLevelReviews,presentWrittenQuestion,buildLearningPlan,updateLearningLevels,sentenceWritingTask} from '../lib/learning-model.js';
+import {EDITORIAL_BANDS,ESSENTIAL_VOCABULARY,vocabularyBand,calibratedWord,isLearningTarget,selectLevelReviews,presentWrittenQuestion,buildLearningPlan,updateLearningLevels,sentenceWritingTask} from '../lib/learning-model.js';
 import {makePreparedPlan} from '../lib/prepared-plan.js';
 import {bankCompatible} from '../lib/question-bank.js';
 for(const word of ['구매력','예약','색','의견'])assert.ok(sentenceWritingTask(word).prompt.includes('’을 넣어'));
 for(const word of ['관찰자','사과'])assert.ok(sentenceWritingTask(word).prompt.includes('’를 넣어'));
 const audit=JSON.parse(fs.readFileSync(new URL('../database/vocabulary-difficulty-audit.json',import.meta.url)));
 assert.equal(audit.entries.length,2754);assert.equal(audit.entries.filter(x=>x.referenceGrade).length,2105);assert.equal(audit.entries.filter(x=>x.band!==x.previousBand).length,501);
-for(const x of audit.entries)assert.equal(vocabularyBand({w:x.word,band:x.previousBand}),ESSENTIAL_VOCABULARY[x.word]?.band??x.band);
+for(const x of audit.entries)assert.equal(vocabularyBand({w:x.word,band:x.previousBand}),EDITORIAL_BANDS[x.word]??ESSENTIAL_VOCABULARY[x.word]?.band??x.band);
+for(const word of ['관성','화학식','자기장','전압','진폭','용해도']){
+ const revised=calibratedWord({w:word,band:5,cat:'과학'});
+ assert.equal(revised.band,6);
+ assert.ok(isLearningTarget(revised));
+}
 const observation={w:'관찰자',d:'관찰하는 사람',band:7,cat:'국어'},prediction={w:'예측하다',d:'앞으로의 일을 미리 판단하다',band:6,cat:'국어'},tough={w:'간주하다',d:'그와 같다고 여기다',band:7,cat:'국어'};
 assert.equal(vocabularyBand(observation),3);assert.equal(vocabularyBand(prediction),3);
 assert.equal(vocabularyBand({w:'재고하다',band:9}),7,'reconsider is not warehouse stock merely because spellings share a stem');

@@ -1,5 +1,5 @@
 import {DAILY_POLICY} from '../lib/daily-practice.js';
-import {LEARNING_MODEL,QUESTION_POLICY,isLearningTarget,SELECTION_POLICY,inTargetBand,isCoveragePlan,COVERAGE_POLICY,REVIEW_POLICY,reviewFloor,calibratedWord} from '../lib/learning-model.js';
+import {LEARNING_MODEL,QUESTION_POLICY,isLearningTarget,SELECTION_POLICY,inTargetBand,isCoveragePlan,COVERAGE_POLICY,REVIEW_POLICY,reviewFloor,calibratedWord,vocabularyBand} from '../lib/learning-model.js';
 import {waitUntil} from '@vercel/functions';
 import {BANK_COST_POLICY,templateOnlyQuestions,preflightNewTargets,supplyRequest,deduplicateSupplyRequests} from '../lib/server/bank-only-policy.js';
 import {makePreparedPlan,learnerSnapshot,generationItems,browserQuestion,passageKeys} from '../lib/prepared-plan.js';
@@ -38,7 +38,7 @@ export function reviewSupply(job,curriculum){
 export async function prepare(job,key,generate=generatePrepared,call=rpc){
  const recovering=job.payload?.resumeId&&job.payload.resumeId===job.learner.activeLesson?.id&&job.payload.account===job.account&&job.payload.profile===job.profile;
  const curriculum=[...(job.curriculum||[]),...authoredCurriculum(job.account)];
- let payload=recovering?job.payload:((['round-25-errors-5-12.16.39','round-adaptive-breadth-25-5-20261019'].includes(job.payload?.roundPolicy)&&job.payload?.coveragePolicy===COVERAGE_POLICY&&job.payload?.reviewPolicy===REVIEW_POLICY&&job.payload?.engine===LEARNING_MODEL&&job.payload?.questionPolicy===QUESTION_POLICY&&job.payload?.selectionPolicy===SELECTION_POLICY&&job.payload?.budget?.policy===DAILY_POLICY&&job.payload?.snapshot===learnerSnapshot(job.learner)&&job.payload?.plans?.length>0&&job.payload.plans.every(p=>isLearningTarget(p.w?.w,p.w?.cat,p.w?.band)&&(p.review||isCoveragePlan(p)||inTargetBand(p.w,job.learner.difficulty))))?job.payload:makePreparedPlan(job.learner,job.catalog,curriculum,job.account,job.profile,{reviewOnly:false,supplyPreference:reviewSupply(job,curriculum)}));
+ let payload=recovering?job.payload:((['round-25-errors-5-12.16.39','round-adaptive-breadth-25-5-20261019'].includes(job.payload?.roundPolicy)&&job.payload?.coveragePolicy===COVERAGE_POLICY&&job.payload?.reviewPolicy===REVIEW_POLICY&&job.payload?.engine===LEARNING_MODEL&&job.payload?.questionPolicy===QUESTION_POLICY&&job.payload?.selectionPolicy===SELECTION_POLICY&&job.payload?.budget?.policy===DAILY_POLICY&&job.payload?.snapshot===learnerSnapshot(job.learner)&&job.payload?.plans?.length>0&&job.payload.plans.every(p=>isLearningTarget(p.w?.w,p.w?.cat,p.w?.band)&&p.w.band===vocabularyBand(p.w)&&(p.review||isCoveragePlan(p)||inTargetBand(p.w,job.learner.difficulty))))?job.payload:makePreparedPlan(job.learner,job.catalog,curriculum,job.account,job.profile,{reviewOnly:false,supplyPreference:reviewSupply(job,curriculum)}));
  const generationLearner=withReservedHistory(job.learner,job.reserved||[]);
  if(job.kind==='reserve'){payload.reserve=true;payload.reserveSlot=job.slot;}
  payload.bankRevision=AUTHORED_REVISION;
@@ -56,7 +56,8 @@ export async function prepare(job,key,generate=generatePrepared,call=rpc){
   if((payload.ready||[]).some(([at])=>at===i))continue;
   const reserved=[...(job.reserved||[]),...authored.map(e=>e.question)];
   const cached=trial=>hydrateFromBank({account:job.account,plans:[trial],ready:[]},job.learner,job.bank||[],reserved)>0;
-  let e=authoredEntry(plan,job.learner,job.account,reserved);
+  const originalBand=recovering&&plan.w.band!==vocabularyBand(plan.w);
+  let e=authoredEntry(originalBand?{...plan,review:true,firstLearning:false}:plan,job.learner,job.account,reserved);
   if(!e&&!recovering&&!payload.sentenceCyclePolicy&&plan.review&&plan.type!=='subjective_recall'&&!cached(plan)){
    for(const type of ['subjective_recall','subjective_use','mc_usage','mc_reading','mc_relation','mc_context'].filter(t=>t!==plan.type)){
     const trial={...plan,type,stage:type==='subjective_recall'?'check':type==='subjective_use'?'use':'bridge'};
@@ -67,7 +68,7 @@ export async function prepare(job,key,generate=generatePrepared,call=rpc){
   }
   if(e)authored.push(e);
  }
- hydrateFromBank(payload,job.learner,[...authored,...(job.bank||[])],job.reserved||[]);
+ hydrateFromBank(payload,job.learner,[...authored,...(job.bank||[])],job.reserved||[],!!recovering);
  const supplied=new Map(payload.ready||[]);
  for(const [i,plan] of payload.plans.entries()){
   if(supplied.has(i))continue;
