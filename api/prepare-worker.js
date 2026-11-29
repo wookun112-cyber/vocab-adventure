@@ -1,10 +1,11 @@
 import {DAILY_POLICY} from '../lib/daily-practice.js';
-import {LEARNING_MODEL,QUESTION_POLICY,isLearningTarget,SELECTION_POLICY,inTargetBand,isCoveragePlan,COVERAGE_POLICY,REVIEW_POLICY,reviewFloor,calibratedWord,vocabularyBand} from '../lib/learning-model.js';
+import {GUIDED_LEARNING_POLICY,LEARNING_MODEL,QUESTION_POLICY,isLearningTarget,SELECTION_POLICY,inTargetBand,isCoveragePlan,COVERAGE_POLICY,REVIEW_POLICY,reviewFloor,calibratedWord,vocabularyBand} from '../lib/learning-model.js';
 import {waitUntil} from '@vercel/functions';
 import {BANK_COST_POLICY,templateOnlyQuestions,preflightNewTargets,supplyRequest,deduplicateSupplyRequests} from '../lib/server/bank-only-policy.js';
 import {makePreparedPlan,learnerSnapshot,generationItems,browserQuestion,passageKeys} from '../lib/prepared-plan.js';
 import {hydrateFromBank,withReservedHistory,bankCompatible} from '../lib/question-bank.js';
-import {authoredCurriculum,authoredEntry,authoredAvailability} from './authored-bank.js';
+import {authoredCurriculum,authoredEntry,authoredQuestion,authoredAvailability} from './authored-bank.js';
+import {chooseGuidedReading} from '../lib/reading-exposure.js';
 import {AUTHORED_REVISION} from '../lib/authored-policy.js';
 import {sentenceUseQuestion,sentenceUseQuestionValid} from '../lib/sentence-use-template.js';
 import {bundlePractice} from './practice-pool.js';
@@ -35,10 +36,42 @@ export function reviewSupply(job,curriculum){
  }
  return supply;
 }
-export async function prepare(job,key,generate=generatePrepared,call=rpc){
+function matchedReading(payload,learner,account){
+ const seen=Object.fromEntries([...(learner.readingSeen||[]),...(learner.sessions||[]).map(s=>s.readingPassage).filter(Boolean)].map(id=>[id,true]));
+ const words=payload.baseWords||[],standalone=chooseGuidedReading(words,seen,payload.snapshot);
+ if(standalone)return standalone;
+ const used=new Set((payload.ready||[]).flatMap(([,q])=>[q.signature,...passageKeys(q.ctx),...passageKeys(q.learningCard?.example)]));
+ for(const w of words){
+  const st=learner.words?.[w.w]||{};
+  for(let variant=0;variant<3;variant++){
+   const q=authoredQuestion({id:'reading:'+w.w+':'+variant,word:w.w,type:'mc_context',review:true,readerLevel:learner.difficulty,
+    usedPassageKeys:st.usedPassageKeys||[],previousContexts:st.problemHistory||[]},account);
+   if(!q||used.has(q.signature)||seen[q.signature])continue;
+   const passage=q.context.replace(/(?:\s*(?:이|위) (?:장면|상황|글|문장)[^.!?。！？]*[?？.。])\s*$/,'').trim();
+   const keys=passageKeys(passage);
+   const id='reading:'+keys[0];
+   if(passage.length<20||passage.length>540||passage.includes(w.w)||!keys.length||seen[id]||keys.some(key=>used.has(key)))continue;
+   if(q.options.filter(o=>o.correct).length!==1||q.options.find(o=>o.correct)?.text!==w.w)continue;
+   const options=q.options.filter(o=>!o.correct).map(o=>o.text);
+   const correct=(Number.parseInt(keys[0].slice(0,6),16)+variant)%(options.length+1);
+   options.splice(correct,0,w.w);
+   return {id,topic:'교과 어휘 · 문맥에서 뜻 찾기',words:[],passage,
+    tasks:[{word:w.w,prompt:passage.includes('＿＿')?'글을 읽고 빈칸에 어울리는 말을 골라 보세요.':'글 속 상황을 가장 잘 나타내는 어휘는 무엇인가요?',options,correct,explanation:q.feedbackCorrect||w.d}]};
+  }
+ }
+ return null;
+}
+export async function prepare(job,key,generate=generatePrepared,call=rpc,options={}){
  const recovering=job.payload?.resumeId&&job.payload.resumeId===job.learner.activeLesson?.id&&job.payload.account===job.account&&job.payload.profile===job.profile;
  const curriculum=[...(job.curriculum||[]),...authoredCurriculum(job.account)];
- let payload=recovering?job.payload:((['round-25-errors-5-12.16.39','round-adaptive-breadth-25-5-20261019'].includes(job.payload?.roundPolicy)&&job.payload?.coveragePolicy===COVERAGE_POLICY&&job.payload?.reviewPolicy===REVIEW_POLICY&&job.payload?.engine===LEARNING_MODEL&&job.payload?.questionPolicy===QUESTION_POLICY&&job.payload?.selectionPolicy===SELECTION_POLICY&&job.payload?.budget?.policy===DAILY_POLICY&&job.payload?.snapshot===learnerSnapshot(job.learner)&&job.payload?.plans?.length>0&&job.payload.plans.every(p=>isLearningTarget(p.w?.w,p.w?.cat,p.w?.band)&&p.w.band===vocabularyBand(p.w)&&(p.review||isCoveragePlan(p)||inTargetBand(p.w,job.learner.difficulty))))?job.payload:makePreparedPlan(job.learner,job.catalog,curriculum,job.account,job.profile,{reviewOnly:false,supplyPreference:reviewSupply(job,curriculum)}));
+ const canReuse=['round-25-errors-5-12.16.39','round-adaptive-breadth-25-5-20261019'].includes(job.payload?.roundPolicy)
+  &&(!options.guided||job.payload.guidedPolicy===GUIDED_LEARNING_POLICY)
+  &&job.payload.coveragePolicy===COVERAGE_POLICY&&job.payload.reviewPolicy===REVIEW_POLICY&&job.payload.engine===LEARNING_MODEL
+  &&job.payload.questionPolicy===QUESTION_POLICY&&job.payload.selectionPolicy===SELECTION_POLICY&&job.payload.budget?.policy===DAILY_POLICY
+  &&job.payload.snapshot===learnerSnapshot(job.learner)&&job.payload.plans?.length>0
+  &&job.payload.plans.every(p=>isLearningTarget(p.w?.w,p.w?.cat,p.w?.band)&&p.w.band===vocabularyBand(p.w)&&(p.review||isCoveragePlan(p)||inTargetBand(p.w,job.learner.difficulty)));
+ const payload=recovering||canReuse?job.payload:makePreparedPlan(job.learner,job.catalog,curriculum,job.account,job.profile,{guided:options.guided,supplyPreference:reviewSupply(job,curriculum)});
+ const guided=payload.guidedPolicy===GUIDED_LEARNING_POLICY;
  const generationLearner=withReservedHistory(job.learner,job.reserved||[]);
  if(job.kind==='reserve'){payload.reserve=true;payload.reserveSlot=job.slot;}
  payload.bankRevision=AUTHORED_REVISION;
@@ -81,11 +114,12 @@ export async function prepare(job,key,generate=generatePrepared,call=rpc){
  }
  payload.ready=[...supplied].sort(([a],[b])=>a-b);
  bundlePractice(payload,job.learner,job.account,job.bank||[],job.reserved||[]);
- if(!payload.studyTopups?.targets?.length){
+ if(guided&&!recovering)payload.guidedReading=matchedReading(payload,job.learner,job.account);
+ if(!guided&&!payload.studyTopups?.targets?.length){
   const excluded=[...payload.baseWords.map(w=>w.w),...(job.reserved||[]).map(q=>q.w?.w).filter(Boolean)];
   payload.studyTopups=buildStudyTopups(job.learner,job.account,excluded,job.profile+'|'+payload.created,5,{coverage:true});
  }
- if(!recovering&&!payload.adaptivePool?.targets?.length)
+ if(!guided&&!recovering&&!payload.adaptivePool?.targets?.length)
   payload.adaptivePool=buildRealtimePool(job.learner,job.account,[...payload.baseWords.map(w=>w.w),...(job.reserved||[]).map(q=>q.w?.w).filter(Boolean)],job.profile+'|'+payload.created);
  if(recovering)payload.snapshot=learnerSnapshot(job.learner);
  const failureFeedback=f=>[...f.issues,...(f.context?['이전 실패 지문: '+f.context]:[]),...(f.prompt?['이전 실패 질문: '+f.prompt]:[])];
@@ -103,6 +137,7 @@ export async function prepare(job,key,generate=generatePrepared,call=rpc){
  };
  try{
   const ready=new Map(payload.ready||[]),remaining=payload.plans.map((p,i)=>[i,p]).filter(([i])=>!ready.has(i));
+  if(!payload.plans.length){await save(false);return payload}
   if(generate===generatePrepared&&remaining.length){
    payload.preparationBlocked='bank_supply_required';
    payload.preparationError='BANK_SUPPLY_REQUIRED: approved offline content required';
@@ -184,7 +219,7 @@ export default async function handler(req,res){
  try{
   const job=await rpc('claim_preparation',{p_id:id,p_key:key});
   if(!job)return res.status(202).json({accepted:false});
-  waitUntil(runPreparation(job,key).catch(error=>{console.error(JSON.stringify({event:'preparation_retry',reason:String(error?.message||error).slice(0,200)}))}));
+  waitUntil(runPreparation(job,key,rpc,(job,key,generate,call)=>prepare(job,key,generate,call,{guided:true})).catch(error=>{console.error(JSON.stringify({event:'preparation_retry',reason:String(error?.message||error).slice(0,200)}))}));
   return res.status(202).json({accepted:true});
  }catch{return res.status(503).json({error:'Preparation unavailable'})}
 }
