@@ -111,7 +111,7 @@ assert.equal(pending.run('session.roundEndReason'),'time_limit');assert.equal(pe
 assert.equal(pending.run('session.results[0].credit'),null,'a timed-out grade is never invented as correct or wrong');
 console.log('Rounds PASS: new5 per round, 4 same-day rounds, no new additions after errors, early reinforcement, 25/28/30 endpoints, same-day unfinished carry, duplicate completion guard, resume draft/time/number, ten-second idle and excluded waits, historical duplicate and 44-minute split. No paid calls.');
 
-const stalled=round(60_000);
+const stalled=round(20*60_000);
 stalled.run(`session.roundPolicy=studyHistory.ROUND_POLICY;session.guidedPolicy=GUIDED_LEARNING_POLICY;
  session.readingPractice={completed:true};const reviewWord=session.baseWords[0].w;
  session.results=[{word:reviewWord,type:'subjective_recall',gradingPending:true,gradingJobId:'stalled',credit:null,excludedFromVocabulary:true,studyDate:today()}];
@@ -132,6 +132,46 @@ await stalled.run('continuePendingLearning(true)');
 assert.equal(stalled.run('child().ungradedSubmissions.length'),1);
 assert.equal(stalled.requests.length,0,'finishing with a pending answer starts no new grade');
 console.log('Guided grading boundary PASS: wait by default, explicitly save and finish, preserve answer without scoring, keep next-day review, and avoid duplicate requests.');
+
+const minimum=round(139_107);
+minimum.run(`session.roundPolicy=studyHistory.ROUND_POLICY;session.guidedPolicy=GUIDED_LEARNING_POLICY;
+ session.readingPractice={completed:true};session.results[0]={...session.results[0],type:'subjective_recall'};
+ wordState(session.baseWords[0].w).nextReviewAt=dateAfter(today(),7);finishSession();`);
+assert.equal(minimum.run('session.completed'),undefined,'2:19 and all planned tasks cannot complete a guided round');
+assert.equal(minimum.run('session.preparation.plans[current].minimumPractice'),true);
+assert.equal(minimum.node('learnType').textContent,'보충 복습');
+assert.match(minimum.node('studyTime').textContent,/20분까지/);
+minimum.node('answer').value='보관할 입력';
+minimum.run('pauseLearningClock();checkpointSession();session=null');
+await minimum.run('resumeLesson(child().activeLesson)');
+assert.equal(minimum.node('answer').value,'보관할 입력');
+await minimum.run('gradeCurrent(false)');
+assert.equal(minimum.run('session.results.at(-1).minimumPractice'),true);
+assert.equal(minimum.run('session.results.at(-1).credit'),0);
+assert.equal(minimum.run('wordState(session.baseWords[0].w).nextReviewAt'),minimum.run('dateAfter(today(),7)'));
+assert.equal(minimum.run('child().unfinishedUsage[session.baseWords[0].w]'),undefined);
+assert.equal(minimum.requests.length,0,'a nonmatching supplemental recall never calls AI grading');
+minimum.run('completeStudyRound()');
+assert.equal(minimum.run('session.completed'),undefined,'the completion endpoint itself enforces the minimum');
+minimum.run('pauseLearningClock();session.activeMs=20*60000-1;session.studyDays={[today()]:{activeMs:session.activeMs,timeKnown:true}};finishSession()');
+assert.equal(minimum.run('session.completed'),undefined,'round cannot complete at 19:59.999');
+minimum.run('pauseLearningClock();session.activeMs=20*60000;session.studyDays={[today()]:{activeMs:session.activeMs,timeKnown:true}};stopAtDailyLimit()');
+assert.equal(minimum.run('session.completed'),true);
+assert.equal(minimum.run('child().sessions[0].activeMinutes'),20);
+assert.equal(minimum.node('home').classList.contains('active'),true);
+console.log('Guided 20-minute minimum PASS: short plan extends with real prompts, saved draft resumes, wrong practice preserves spaced review, and the exact threshold closes.');
+
+const earlyWait=round(60_000);
+earlyWait.run(`session.roundPolicy=studyHistory.ROUND_POLICY;session.guidedPolicy=GUIDED_LEARNING_POLICY;
+ session.readingPractice={completed:true};const original=structuredClone(session.results[0]);
+ session.results=[{...original,type:'subjective_recall',credit:null,gradingPending:true,gradingJobId:'waiting',excludedFromVocabulary:true}];
+ session.gradingQueue=[{id:'waiting',index:0,word:original.word,answer:'대기 답안',status:'pending',nextRetryAt:Date.now()+60_000,pollPolicy:'status-poll-12.16.35'}];
+ finishSession();`);
+assert.equal(earlyWait.node('learnType').textContent,'보충 복습','pending AI result must not prevent active study under 20 minutes');
+assert.equal(earlyWait.run('session.gradingQueue[0].status'),'pending');
+assert.equal(earlyWait.run('session.completed'),undefined);
+assert.equal(earlyWait.node('holdPendingGrades').classList.contains('hidden'),true);
+assert.equal(earlyWait.requests.length,0);
 
 const breadthTopup=round();
 breadthTopup.run("session.roundPolicy=studyHistory.ROUND_POLICY;session.readingPractice={completed:true};session.results.unshift({...session.results[0],credit:0,contextSuccess:false,result:'×'});finishSession()");
