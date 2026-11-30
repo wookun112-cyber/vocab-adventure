@@ -110,6 +110,29 @@ pending.run('session.activeMs=25*60000;session.clockStarted=null;finishSession()
 assert.equal(pending.run('session.roundEndReason'),'time_limit');assert.equal(pending.run('child().ungradedSubmissions[0].payload.answer'),'보관할 문장');
 assert.equal(pending.run('session.results[0].credit'),null,'a timed-out grade is never invented as correct or wrong');
 console.log('Rounds PASS: new5 per round, 4 same-day rounds, no new additions after errors, early reinforcement, 25/28/30 endpoints, same-day unfinished carry, duplicate completion guard, resume draft/time/number, ten-second idle and excluded waits, historical duplicate and 44-minute split. No paid calls.');
+
+const stalled=round(60_000);
+stalled.run(`session.roundPolicy=studyHistory.ROUND_POLICY;session.guidedPolicy=GUIDED_LEARNING_POLICY;
+ session.readingPractice={completed:true};const reviewWord=session.baseWords[0].w;
+ session.results=[{word:reviewWord,type:'subjective_recall',gradingPending:true,gradingJobId:'stalled',credit:null,excludedFromVocabulary:true,studyDate:today()}];
+ session.gradingQueue=[{id:'stalled',index:0,word:reviewWord,answer:'원래 입력한 답',payload:{answer:'원래 입력한 답'},status:'pending',submittedAt:Date.now(),submittedDay:today(),nextRetryAt:Date.now()+60_000,pollPolicy:'status-poll-12.16.35'}];
+ wordState(reviewWord).nextReviewAt=today();finishSession();`);
+assert.equal(stalled.node('holdPendingGrades').textContent,'미채점 답안 보관하고 마치기');
+await stalled.run('continuePendingLearning()');
+assert.equal(stalled.run('session.waitingForGradeResults'),true,'automatic advance may wait for an existing grade');
+assert.equal(stalled.run('session.completed'),undefined,'never finish a learner\'s pending round automatically');
+await stalled.run('continuePendingLearning(true)');
+assert.equal(stalled.node('home').classList.contains('active'),true);
+assert.equal(stalled.run('child().activeLesson'),null);
+assert.equal(stalled.run('child().ungradedSubmissions[0].answer'),'원래 입력한 답');
+assert.equal(stalled.run('child().ungradedSubmissions.length'),1);
+assert.equal(stalled.run('child().sessions[0].score'),null);
+assert.equal(stalled.run('wordState(session.baseWords[0].w).nextReviewAt'),stalled.run('dateAfter(today(),1)'));
+await stalled.run('continuePendingLearning(true)');
+assert.equal(stalled.run('child().ungradedSubmissions.length'),1);
+assert.equal(stalled.requests.length,0,'finishing with a pending answer starts no new grade');
+console.log('Guided grading boundary PASS: wait by default, explicitly save and finish, preserve answer without scoring, keep next-day review, and avoid duplicate requests.');
+
 const breadthTopup=round();
 breadthTopup.run("session.roundPolicy=studyHistory.ROUND_POLICY;session.readingPractice={completed:true};session.results.unshift({...session.results[0],credit:0,contextSuccess:false,result:'×'});finishSession()");
 assert.equal(breadthTopup.run('session.timeAddedWords.length'),1,'when no other learned target exists, corrected historical errors must not block a validated new-word topup');
