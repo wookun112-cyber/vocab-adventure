@@ -734,6 +734,7 @@ function mergeLearnerCheckpoints(){
  return changed;
 }
 function preservesLearning(previous,next){
+ if(!studyHistory.acceptsSavedRoundCompletion(previous,next))return false;
  if((next.learningDays||0)<(previous.learningDays||0)||(next.sessions||[]).length<(previous.sessions||[]).length||previous.levelTestCompleted&&!next.levelTestCompleted)return false;
  return Object.entries(previous.words||{}).every(([w,stats])=>(next.words?.[w]?.seen||0)>=(stats.seen||0));
 }
@@ -820,7 +821,8 @@ let needsRecovery=saved.mode==='daily'&&Array.from({length:saved.baseCount||save
  const eligibleCursor=(saved.introWords||[]).slice(0,saved.introCursor||0).filter(w=>isLearningTarget(w)).length;
  session={guidedPolicy:saved.guidedPolicy||null,sentenceCyclePolicy:saved.sentenceCyclePolicy||null,roundPolicy:saved.roundPolicy,roundNumber:saved.roundNumber,readingPractice:saved.readingPractice||null,reviewPolicy:saved.reviewPolicy,deferredReview:saved.deferredReview,vocabularyPolicy:saved.vocabularyPolicy,deferredVocabulary:saved.deferredVocabulary,engine:saved.engine,model:saved.model,introAt:saved.introAt||0,introWords:eligibleIntro,introCursor:eligibleCursor,introDone:saved.introDone!==false||eligibleCursor>=eligibleIntro.length,activeMs:saved.activeMs||0,clockStarted:null,mode:saved.mode,queue:p.queue,preparation:p,results:saved.results.slice(),target:saved.target,max:saved.mode==='level'?(saved.max||30):null,completionPolicy:saved.mode==='level'?null:(saved.completionPolicy||null),difficulty:saved.difficulty,ability:saved.ability,intros:[],newWords:saved.newWords,baseWords:saved.baseWords,validated:true,loadingQuestions:null,profile,account,lessonId:saved.id};
  Object.defineProperty(session,'pendingPlans',{get:()=>p.plans.slice(p.queue.length)});
- session.gradingQueue=(saved.gradingQueue||[]).map(j=>({...j,status:j.status==='sending'?'pending':j.status}));
+ session.gradingQueue=(saved.gradingQueue||[]).map(j=>({...j,
+  ...(j.status==='sending'||j.status==='needs_review'&&studyHistory.isStudyRound(saved)?{status:'pending',nextRetryAt:0}:{})}));
  session.restoredDraft={index:saved.nextIndex,value:String(saved.pendingAnswer||'')};
  session.studyStartedAt=saved.studyStartedAt||Number(state.users[profile].lessonCheckpointAt)||Date.now();
  session.studyIdle=saved.studyIdle?{...saved.studyIdle}:null;
@@ -1691,6 +1693,8 @@ function applyResult(q,result,feedback,normalized='',meta={}){
  if(protectedProgress)Object.assign(st,protectedProgress);
  rec.xp=minimumPractice||delayed?0:rewardAnswer(q,independent);rec.stars=rec.xp?2:0;
  session.results.push(rec);
+ if(rec.gradingJobId&&child().ungradedSubmissions?.some(job=>job.id===rec.gradingJobId))
+  child().ungradedSubmissions=child().ungradedSubmissions.filter(job=>job.id!==rec.gradingJobId);
  const levelCheck=!minimumPractice&&session.model===LEARNING_MODEL&&session.preparation?observeRealtimeLevel(child(),session):null;
  if(levelCheck?.change){
   for(const plan of session.preparation.plans)if(child().words[plan.w.w]?.seen||child().words[plan.w.w]?.introducedAt||plan.realtimeProbe)plan.realtimeLevelPolicy=REALTIME_LEVEL_POLICY;
@@ -1915,13 +1919,13 @@ function deferGradingJob(job,error){
 function renderGradingProgress(active=session){
  if(!active||session!==active||!active.waitingForGradeResults||!$('learn').classList.contains('active'))return;
  const jobs=(active.gradingQueue||[]).filter(j=>['pending','ready','sending'].includes(j.status));
- const canFinish=active.guidedPolicy===GUIDED_LEARNING_POLICY&&current>=active.target&&activeTime(active)>=studyHistory.ROUND_MIN_MS;
+ const round=studyHistory.isStudyRound(active),count=round?studyHistory.unresolvedRoundGrades(active).size:jobs.length;
  const hold=$('holdPendingGrades');
- if(hold){hold.classList.toggle('hidden',jobs.length===0);hold.disabled=!!active.pendingContinueBusy;
-  hold.textContent=canFinish?'미채점 답안 보관하고 마치기':active.pendingContinueBusy?'다음 새 단어 준비 중…':'채점은 계속하고 다른 새 단어 풀기';}
+ if(hold){hold.classList.toggle('hidden',count===0);hold.disabled=!!active.pendingContinueBusy||round&&!!active.gradingBusy;
+  hold.textContent=round?'채점 결과 다시 확인':active.pendingContinueBusy?'다음 새 단어 준비 중…':'채점은 계속하고 다른 새 단어 풀기';}
  $('feedback').className='feedback';
- $('feedback').textContent=canFinish
-  ?'채점 확인 중 '+jobs.length+'개 · 기다리면 결과를 확인할 수 있어요. 지금 회차를 마치면 결과가 없는 답안은 미채점으로 보관돼요.'
+ $('feedback').textContent=round
+  ?'채점 확인 중 '+count+'개 · 모든 채점이 끝나면 회차가 완료돼요. 잠시 쉬고 이어서 확인할 수 있어요.'
   :'채점 확인 중 '+jobs.length+'개 · 답안은 저장되어 있어요. 아래 버튼으로 다른 새 단어를 바로 풀 수 있어요. 결과는 나중에 반영하며, 준비·채점 대기는 학습시간에 넣지 않아요.';
 
 }
@@ -1930,7 +1934,7 @@ function renderGradingProgress(active=session){
 // full payload for manual review. This is never recorded as a correct/wrong grade.
 async function holdStaleGradingQueue(automatic=false,confirmedJobId=null){
  const active=session;
- if(!active||active.completed||(!automatic&&!active.waitingForGradeResults)||active.gradeHoldInProgress)return;
+ if(!active||active.completed||studyHistory.isStudyRound(active)||(!automatic&&!active.waitingForGradeResults)||active.gradeHoldInProgress)return;
  if(active.gradingBusy){active.gradeHoldRequested=true;$('holdPendingGrades').disabled=true;$('holdPendingGrades').textContent='채점 상태 확인 후 이어서 진행 중…';return}
  const jobs=(active.gradingQueue||[]).filter(j=>j.status==='pending'&&Date.now()-Number(j.submittedAt||0)>=90000&&(!automatic||(j.id===confirmedJobId&&j.errorCode==='grading_result_recovery_required'))&&active.results.some(r=>r.gradingPending&&r.gradingJobId===j.id));
  if(!jobs.length){renderGradingProgress(active);return}
@@ -1974,8 +1978,7 @@ async function holdStaleGradingQueue(automatic=false,confirmedJobId=null){
    catch{show('home');renderResumeButton();alert('미평가 답안은 보관했어요. 나머지 문제는 홈에서 이어서 학습할 수 있어요.');return}
    if(session!==active||state.selected!==active.profile)return;
    show('learn');renderQuestion();
-  }else if(active.guidedPolicy===GUIDED_LEARNING_POLICY){finishStudyRoundBoundary()}
-  else{show('home');renderResumeButton()}
+  }else{show('home');renderResumeButton()}
   if(!automatic)alert(unresolved.length?
    '채점 결과가 없는 답안 '+unresolved.length+'개를 확인 필요로 보관했습니다. 정오답과 난이도에는 반영하지 않았고, 중복 유료 채점을 실행하지 않았습니다. 남은 어휘는 계속 학습할 수 있습니다.':
    '서버에 보관된 채점 결과를 찾았습니다. 원래 답안을 다시 유료 채점하지 않고 결과를 이어서 반영합니다.');
@@ -1990,11 +1993,12 @@ async function processGradingQueue(active,force=false){
   pending.pollPolicy='status-poll-12.16.35';
   if(!['ai_credit_exhausted','grading_daily_limit','grading_account_not_allowed','grading_result_recovery_required'].includes(pending.errorCode))pending.nextRetryAt=Math.min(Number(pending.nextRetryAt)||0,Date.now()+2000);
  }
- const job=(active.gradingQueue||[]).filter(j=>j.status==='pending'&&(force||j.nextRetryAt<=Date.now())&&active.results.some(r=>r.gradingPending&&r.gradingJobId===j.id))
+ const job=(active.gradingQueue||[]).filter(j=>j.status==='pending'&&(force||j.nextRetryAt<=Date.now())&&active.results.some(r=>(r.gradingPending||r.gradingReviewRequired)&&r.gradingJobId===j.id))
   .sort((a,b)=>(a.lastPolledAt||0)-(b.lastPolledAt||0))[0];
  if(!job){renderGradingProgress(active);return}
  const priorStatus=job.status,priorError=job.errorCode;
  active.gradingBusy=true;job.lastPolledAt=Date.now();
+ renderGradingProgress(active);
  try{
   let graded;
   try{graded=await requestGrade(job,15000,true)}catch(error){
@@ -2152,18 +2156,19 @@ function appendStudyTopup(active,whileGrading=false){
  if(checkpointSession()){localSave();cloudSave()}
  return true;
 }
-async function continuePendingLearning(finishIfPending=false){
+async function continuePendingLearning(checkAgain=false){
  const active=session;
  if(!active||active.completed||!active.waitingForGradeResults||active.pendingContinueBusy)return;
+ if(studyHistory.isStudyRound(active)){
+  appendReadyGrades(active);
+  if(current<active.target){show('learn');renderQuestion()}
+  else if(checkAgain)await processGradingQueue(active,true);
+  return;
+ }
  if(activeTime(active)>=studyHistory.ROUND_MAX_MS){completeStudyRound('time_limit');return}
  active.pendingContinueBusy=true;renderGradingProgress(active);
  try{
   appendReadyGrades(active);
-  if(current>=active.target&&active.guidedPolicy===GUIDED_LEARNING_POLICY){
-   if(finishIfPending&&activeTime(active)>=studyHistory.ROUND_MIN_MS)completeStudyRound('grading_pending');
-   else if(finishIfPending)finishStudyRoundBoundary();
-   return;
-  }
   if(current>=active.target&&!appendStudyTopup(active,true)){
    await prefetchStudyTopups(active,true,true);
    if(session!==active||authUser?.id!==active.account||state.selected!==active.profile)return;
@@ -2304,7 +2309,7 @@ function renderRoundCompletion(learner,prefix){
  box.classList.toggle('hidden',!done.length);
  if(!done.length){$(prefix+'Detail').textContent='';return true}
  const latest=done[0];
- $(prefix+'Title').textContent=latest.reason==='time_limit'?'오늘 학습 25분 종료 · 미숙달 어휘는 다음 회차에서 복습':'오늘 학습을 완료 하였습니다';
+ $(prefix+'Title').textContent=latest.reason==='grading_pending'?'미채점 답안이 보관된 회차가 있어요':latest.reason==='time_limit'?'오늘 학습 25분 종료 · 미숙달 어휘는 다음 회차에서 복습':'오늘 학습을 완료 하였습니다';
  $(prefix+'Detail').textContent='오늘 '+done.length+'회차 종료 · '+latest.number+'회차 · 오늘 총 '+studyHistory.formatStudyTime(studyHistory.dailyStudyTime(learner,learner.activeLesson))+' · 다음 회차도 시작할 수 있어요.';
  return true;
 }
@@ -2514,7 +2519,7 @@ function finishStudyRoundBoundary(){
    active.waitingForGradeResults=true;pauseLearningClock();checkpointSession();localSave();cloudSave();show('learn');
    $('counter').textContent=active.roundNumber+'회차 · 채점 결과 확인';
    $('qWord').textContent='채점 결과를 확인하고 있어요';$('qWord').classList.remove('hidden');
-   $('qText').textContent='제출한 답은 보관되어 있어요. 채점 대기는 학습시간에 넣지 않으며, 결과가 없는 답안은 확인 필요로 보관하고 이어갈 수 있어요.';
+   $('qText').textContent='제출한 답은 저장했어요. 채점이 끝나면 결과를 확인할 수 있어요.';
    $('qContext').textContent='';$('qContext').classList.add('hidden');$('options').innerHTML='';
    for(const id of ['answer','voiceRow','submit','hint','dontKnow','hintBox','next'])$(id).classList.add('hidden');
    $('feedback').className='feedback';$('feedback').textContent='미확정 답안은 정오답·난이도에 반영하지 않습니다.';
@@ -2541,19 +2546,7 @@ function completeStudyRound(reason='completed'){
  if(studyHistory.historyFor(c).entries[active.lessonId]?.status==='completed'){
   active.completed=true;if(c.activeLesson?.id===active.lessonId)c.activeLesson=null;storeLearnerCheckpoint(active.profile);localSave();cloudSave();renderAll();show('home');return;
  }
- if(activeTime(active)<studyHistory.ROUND_MIN_MS)return;
- const pending=(active.gradingQueue||[]).filter(j=>['pending','sending','ready'].includes(j.status));
- if(pending.length){
-  const held=c.ungradedSubmissions||[],known=new Set(held.map(j=>j.id));
-  for(const j of pending){
-   if(!known.has(j.id))held.push({...j,status:'needs_review',manualReviewRequired:true,heldAt:Date.now(),lessonId:active.lessonId});
-   j.status='needs_review';
-   const st=c.words[j.word],day=j.submittedDay||today();
-   if(reason==='grading_pending'&&st&&(!st.nextReviewAt||st.nextReviewAt<=day)&&(st.lastExposureAt||'')<=day)st.nextReviewAt=dateAfter(day,1);
-  }
-  c.ungradedSubmissions=held;
-  for(const r of active.results)if(r.gradingPending){r.gradingPending=false;r.gradingReviewRequired=true;r.excludedFromVocabulary=true;r.credit=null;r.result='확인 필요'}
- }
+ if(activeTime(active)<studyHistory.ROUND_MIN_MS||studyHistory.unresolvedRoundGrades(active).size)return;
  if(renderedAnswerAt?.id===active.lessonId&&renderedAnswerAt.index===current&&active.queue[current]?.open&&String($('answer').value||'').trim()&&!active.results[current]){
   c.roundDrafts=c.roundDrafts||{};c.roundDrafts[active.lessonId]={word:active.queue[current].w.w,type:active.queue[current].type,answer:String($('answer').value),index:current,endedAt:Date.now()};
  }
@@ -2579,7 +2572,6 @@ function completeStudyRound(reason='completed'){
  storeLearnerCheckpoint(active.profile);localSave();
  cloudSave().then(ok=>{if(ok)warmDailyQuestions()});renderAll();show('home');
  alert(active.roundNumber+'회차 '+(reason==='time_limit'?'종료':'완료')+' · 실제 학습 '+studyHistory.formatStudyTime(activeTime(active))+
-  (pending.length?'\n채점 결과가 없는 답안 '+pending.length+'개를 미채점으로 보관했어요.':'')+
   (active.unfinishedWords.length?'\n미숙달 단어 '+active.unfinishedWords.length+'개는 다음 회차에서 자동 복습해요.':'\n핵심 어휘를 확인했고, 장기 기억은 다른 날 다시 점검해요.')+'\n원하면 다음 회차를 시작할 수 있어요.');
 }
 

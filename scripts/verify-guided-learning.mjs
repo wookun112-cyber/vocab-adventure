@@ -5,7 +5,7 @@ import {authoredCurriculum} from '../api/authored-bank.js';
 import {prepare} from '../api/prepare-worker.js';
 import {GUIDED_LEARNING_POLICY,guidedStudyBudget,recordLearningEvidence,researchSchedule,dateAfter,learningDay,summarizeEvidence} from '../lib/learning-model.js';
 import {localPracticeQuestion} from '../lib/local-delivery.js';
-import {ROUND_MIN_MS,ROUND_POLICY,roundState} from '../lib/study-rounds.js';
+import {acceptsSavedRoundCompletion,ROUND_MIN_MS,ROUND_MAX_MS,ROUND_POLICY,roundState} from '../lib/study-rounds.js';
 import {chooseGuidedReading,prepareGuidedReading} from '../lib/reading-exposure.js';
 import {textbookReviewDue,textbookReviewResult} from '../lib/textbook-practice.js';
 
@@ -62,6 +62,14 @@ assert.equal(roundState({...finished,readingPractice:{completed:false}},ROUND_MI
 assert.equal(roundState({...finished,readingPractice:{completed:true}},ROUND_MIN_MS).shouldEnd,true);
 const practiceOnly=guided([review],[],[{...reviewFinished,credit:1,minimumPractice:true}]);
 assert.equal(roundState(practiceOnly,ROUND_MIN_MS).shouldEnd,false,'supplemental practice cannot replace a planned recall');
+assert.equal(roundState({...finished,gradingQueue:[{id:'waiting',status:'needs_review'}]},ROUND_MAX_MS).shouldEnd,false);
+const old={activeLesson:{id:'test-round',guidedPolicy:GUIDED_LEARNING_POLICY}};
+const closure=(activeMs,ungradedSubmissions=[])=>({ungradedSubmissions,studyHistory:{entries:{'test-round':{
+ status:'completed',roundEndReason:'completed',days:{[day]:{activeMs}}
+}}}});
+assert.equal(acceptsSavedRoundCompletion(old,closure(67947)),false);
+assert.equal(acceptsSavedRoundCompletion(old,closure(ROUND_MAX_MS,[{lessonId:'test-round'}])),false);
+assert.equal(acceptsSavedRoundCompletion(old,closure(ROUND_MIN_MS)),true);
 
 const highBacklog={difficulty:3,words:{},textbookReview:Object.fromEntries(Array.from({length:12},(_,i)=>['book-'+i,{word:'비례',nextReviewAt:day}]))};
 assert.equal(guidedStudyBudget(highBacklog,day).newCount,0);

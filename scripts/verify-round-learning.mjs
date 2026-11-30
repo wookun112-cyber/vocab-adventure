@@ -107,31 +107,42 @@ assert.ok(reopened.node('qText').textContent.includes(reopened.run('session.base
 const pending=round(20*60000);pending.run("child().sessions.push({lessonId:'prior-round',date:today(),mode:'daily',total:2,good:2,wrong:0,activeMinutes:25});session.results[0]={...session.results[0],gradingPending:true,gradingJobId:'waiting',credit:null,excludedFromVocabulary:true};session.gradingQueue=[{id:'waiting',word:session.baseWords[0].w,answer:'보관할 문장',status:'pending',submittedAt:Date.now(),nextRetryAt:Date.now()+60000,pollPolicy:'status-poll-12.16.35',payload:{answer:'보관할 문장'}}];finishSession()");
 assert.equal(pending.run('session.completed'),undefined);assert.equal(pending.run('session.waitingForGradeResults'),true,'a second round does not hit the old cumulative daily cap while waiting');
 pending.run('session.activeMs=25*60000;session.clockStarted=null;finishSession()');
-assert.equal(pending.run('session.roundEndReason'),'time_limit');assert.equal(pending.run('child().ungradedSubmissions[0].payload.answer'),'보관할 문장');
+assert.equal(pending.run('session.completed'),undefined);
+assert.equal(pending.run('child().activeLesson.gradingQueue[0].payload.answer'),'보관할 문장');
 assert.equal(pending.run('session.results[0].credit'),null,'a timed-out grade is never invented as correct or wrong');
 console.log('Rounds PASS: new5 per round, 4 same-day rounds, no new additions after errors, early reinforcement, 25/28/30 endpoints, same-day unfinished carry, duplicate completion guard, resume draft/time/number, ten-second idle and excluded waits, historical duplicate and 44-minute split. No paid calls.');
 
 const stalled=round(20*60_000);
 stalled.run(`session.roundPolicy=studyHistory.ROUND_POLICY;session.guidedPolicy=GUIDED_LEARNING_POLICY;
- session.readingPractice={completed:true};const reviewWord=session.baseWords[0].w;
- session.results=[{word:reviewWord,type:'subjective_recall',gradingPending:true,gradingJobId:'stalled',credit:null,excludedFromVocabulary:true,studyDate:today()}];
+ session.readingPractice={completed:true};const reviewWord=session.baseWords[0].w;session.newWords=[reviewWord];
+ session.results=[{word:reviewWord,type:'subjective_use',gradingPending:true,gradingJobId:'stalled',credit:null,excludedFromVocabulary:true,studyDate:today()}];
  session.gradingQueue=[{id:'stalled',index:0,word:reviewWord,answer:'원래 입력한 답',payload:{answer:'원래 입력한 답'},status:'pending',submittedAt:Date.now(),submittedDay:today(),nextRetryAt:Date.now()+60_000,pollPolicy:'status-poll-12.16.35'}];
  wordState(reviewWord).nextReviewAt=today();finishSession();`);
-assert.equal(stalled.node('holdPendingGrades').textContent,'미채점 답안 보관하고 마치기');
+assert.equal(stalled.node('holdPendingGrades').textContent,'채점 결과 다시 확인');
 await stalled.run('continuePendingLearning()');
 assert.equal(stalled.run('session.waitingForGradeResults'),true,'automatic advance may wait for an existing grade');
 assert.equal(stalled.run('session.completed'),undefined,'never finish a learner\'s pending round automatically');
+stalled.setFetch((_url,options)=>{
+ assert.equal(JSON.parse(options.body).pollOnly,true);
+ return {ok:true,status:202,json:async()=>({code:'grading_pending'})};
+});
 await stalled.run('continuePendingLearning(true)');
+assert.equal(stalled.run('child().activeLesson.gradingQueue[0].answer'),'원래 입력한 답');
+assert.equal(stalled.run('child().sessions.length'),0);
+assert.equal(stalled.run('session.completed'),undefined);
+stalled.run('session.activeMs=25*60000;session.clockStarted=null;finishSession();completeStudyRound("time_limit")');
+assert.equal(stalled.run('session.completed'),undefined,'25 minutes must not turn a pending answer into a completed round');
+stalled.setFetch((_url,options)=>{
+ assert.equal(JSON.parse(options.body).pollOnly,true);
+ return {ok:true,status:200,json:async()=>({score:1,contextSuccess:true,feedback:'채점 완료'})};
+});
+await stalled.run('continuePendingLearning(true)');
+assert.equal(stalled.run('session.results.at(-1).credit'),1);
+assert.equal(stalled.run('studyHistory.unresolvedRoundGrades(session).size'),0,'the actual grade resolves the original placeholder');
+await stalled.run('nextQuestion()');
 assert.equal(stalled.node('home').classList.contains('active'),true);
-assert.equal(stalled.run('child().activeLesson'),null);
-assert.equal(stalled.run('child().ungradedSubmissions[0].answer'),'원래 입력한 답');
-assert.equal(stalled.run('child().ungradedSubmissions.length'),1);
-assert.equal(stalled.run('child().sessions[0].score'),null);
-assert.equal(stalled.run('wordState(session.baseWords[0].w).nextReviewAt'),stalled.run('dateAfter(today(),1)'));
-await stalled.run('continuePendingLearning(true)');
-assert.equal(stalled.run('child().ungradedSubmissions.length'),1);
-assert.equal(stalled.requests.length,0,'finishing with a pending answer starts no new grade');
-console.log('Guided grading boundary PASS: wait by default, explicitly save and finish, preserve answer without scoring, keep next-day review, and avoid duplicate requests.');
+assert.equal(stalled.run('child().sessions[0].score'),100);
+console.log('Guided grading boundary PASS: keep the saved round at 20 and 25 minutes until the original grade can be retrieved.');
 
 const minimum=round(139_107);
 minimum.run(`session.roundPolicy=studyHistory.ROUND_POLICY;session.guidedPolicy=GUIDED_LEARNING_POLICY;
