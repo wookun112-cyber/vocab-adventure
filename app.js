@@ -1911,7 +1911,7 @@ function renderGradingProgress(active=session){
  $('feedback').className='feedback';
  $('feedback').textContent=canFinish
   ?'채점 확인 중 '+jobs.length+'개 · 기다리면 결과를 확인할 수 있어요. 지금 회차를 마치면 결과가 없는 답안은 미채점으로 보관돼요.'
-  :'채점 확인 중 '+jobs.length+'개 · 답안은 저장되어 있어요. 다른 문제를 푸는 동안 결과를 확인해요.';
+  :'채점 확인 중 '+jobs.length+'개 · 답안은 저장되어 있어요. 아래 버튼으로 다른 새 단어를 바로 풀 수 있어요. 결과는 나중에 반영하며, 준비·채점 대기는 학습시간에 넣지 않아요.';
 
 }
 // An already-started provider request with no saved result cannot safely be
