@@ -26,7 +26,7 @@ begin
   for entry in select value from jsonb_array_elements(coalesce(lesson->'ready','[]'::jsonb)) loop
    q:=entry->1;
    if q->>'type' not in ('subjective_use','subjective_recall','subjective_context','subjective_dialogue') then continue;end if;
-   expected_type:=case when q->>'type'='subjective_use' then 'sentence_use' when q->>'type'='subjective_recall' and not(q ? 'authored') then 'definition_recall' else 'context_answer' end;
+   expected_type:=case when q->>'type'='subjective_use' then 'sentence_use' when q->>'type'='subjective_recall' and q->>'authored' is null then 'definition_recall' else 'context_answer' end;
    if p_request->>'taskType' is distinct from expected_type or p_request->>'targetWord' is distinct from q#>>'{w,w}' or p_request->>'definition' is distinct from q#>>'{w,d}' or p_request->>'question' is distinct from (q->>'q'||E'\n지문: '||coalesce(q->>'ctx','')) or coalesce(p_request->'acceptedAnswers','[]'::jsonb)<>coalesce(q->'acceptedAnswers','[]'::jsonb) or coalesce(p_request->'allowNaturalDerivations','[]'::jsonb)<>coalesce(q->'allowNaturalDerivations','[]'::jsonb) then continue;end if;
    plan:=lesson->'plans'->((entry->>0)::integer);
    if q#>>'{validation,source}' in ('sentence_use_template','fixed_recall_template') then

@@ -1903,13 +1903,15 @@ function deferGradingJob(job,error){
 }
 function renderGradingProgress(active=session){
  if(!active||session!==active||!active.waitingForGradeResults||!$('learn').classList.contains('active'))return;
- const jobs=(active.gradingQueue||[]).filter(j=>['pending','ready','sending'].includes(j.status)),pending=jobs.filter(j=>j.status==='pending');
- const blocked=pending.some(j=>['ai_credit_exhausted','grading_daily_limit','grading_account_not_allowed','grading_result_recovery_required'].includes(j.errorCode));
+ const jobs=(active.gradingQueue||[]).filter(j=>['pending','ready','sending'].includes(j.status));
+ const canFinish=active.guidedPolicy===GUIDED_LEARNING_POLICY&&current>=active.target;
  const hold=$('holdPendingGrades');
  if(hold){hold.classList.toggle('hidden',jobs.length===0);hold.disabled=!!active.pendingContinueBusy;
-  hold.textContent=active.pendingContinueBusy?'다음 새 단어 준비 중…':'채점은 계속하고 다른 새 단어 풀기';}
+  hold.textContent=canFinish?'미채점 답안 보관하고 마치기':active.pendingContinueBusy?'다음 새 단어 준비 중…':'채점은 계속하고 다른 새 단어 풀기';}
  $('feedback').className='feedback';
- $('feedback').textContent='채점 확인 중 '+jobs.length+'개 · 답안은 저장되어 있어요. 아래 버튼으로 다른 새 단어를 바로 풀 수 있어요. 결과는 나중에 반영하며, 준비·채점 대기는 학습시간에 넣지 않아요.';
+ $('feedback').textContent=canFinish
+  ?'채점 확인 중 '+jobs.length+'개 · 기다리면 결과를 확인할 수 있어요. 지금 회차를 마치면 결과가 없는 답안은 미채점으로 보관돼요.'
+  :'채점 확인 중 '+jobs.length+'개 · 답안은 저장되어 있어요. 다른 문제를 푸는 동안 결과를 확인해요.';
 
 }
 // An already-started provider request with no saved result cannot safely be
@@ -1961,7 +1963,8 @@ async function holdStaleGradingQueue(automatic=false,confirmedJobId=null){
    catch{show('home');renderResumeButton();alert('미평가 답안은 보관했어요. 나머지 문제는 홈에서 이어서 학습할 수 있어요.');return}
    if(session!==active||state.selected!==active.profile)return;
    show('learn');renderQuestion();
-  }else{show('home');renderResumeButton()}
+  }else if(active.guidedPolicy===GUIDED_LEARNING_POLICY){finishStudyRoundBoundary()}
+  else{show('home');renderResumeButton()}
   if(!automatic)alert(unresolved.length?
    '채점 결과가 없는 답안 '+unresolved.length+'개를 확인 필요로 보관했습니다. 정오답과 난이도에는 반영하지 않았고, 중복 유료 채점을 실행하지 않았습니다. 남은 어휘는 계속 학습할 수 있습니다.':
    '서버에 보관된 채점 결과를 찾았습니다. 원래 답안을 다시 유료 채점하지 않고 결과를 이어서 반영합니다.');
@@ -2138,7 +2141,7 @@ function appendStudyTopup(active,whileGrading=false){
  if(checkpointSession()){localSave();cloudSave()}
  return true;
 }
-async function continuePendingLearning(){
+async function continuePendingLearning(finishIfPending=false){
  const active=session;
  if(!active||active.completed||!active.waitingForGradeResults||active.pendingContinueBusy)return;
  if(activeTime(active)>=studyHistory.ROUND_MAX_MS){completeStudyRound('time_limit');return}
@@ -2146,7 +2149,8 @@ async function continuePendingLearning(){
  try{
   appendReadyGrades(active);
   if(current>=active.target&&active.guidedPolicy===GUIDED_LEARNING_POLICY){
-   finishStudyRoundBoundary();return;
+   if(finishIfPending)completeStudyRound('grading_pending');
+   return;
   }
   if(current>=active.target&&!appendStudyTopup(active,true)){
    await prefetchStudyTopups(active,true,true);
@@ -2459,7 +2463,7 @@ function finishStudyRoundBoundary(){
  }
  const status=studyHistory.roundState(active,activeTime(active));
  if(status.shouldEnd){completeStudyRound(status.reason);return}
- if(status.unfinished.length){
+ if(status.unfinished.length||status.pending){
   ensureUsageContinuation(active);active.preparation.pump();
   if(current<active.target&&current<active.queue.length){show('learn');renderQuestion();return}
   if(status.pending){
@@ -2499,7 +2503,12 @@ function completeStudyRound(reason='completed'){
  const pending=(active.gradingQueue||[]).filter(j=>['pending','sending','ready'].includes(j.status));
  if(pending.length){
   const held=c.ungradedSubmissions||[],known=new Set(held.map(j=>j.id));
-  for(const j of pending){if(!known.has(j.id))held.push({...j,status:'needs_review',manualReviewRequired:true,heldAt:Date.now(),lessonId:active.lessonId});j.status='needs_review';}
+  for(const j of pending){
+   if(!known.has(j.id))held.push({...j,status:'needs_review',manualReviewRequired:true,heldAt:Date.now(),lessonId:active.lessonId});
+   j.status='needs_review';
+   const st=c.words[j.word],day=j.submittedDay||today();
+   if(reason==='grading_pending'&&st&&(!st.nextReviewAt||st.nextReviewAt<=day)&&(st.lastExposureAt||'')<=day)st.nextReviewAt=dateAfter(day,1);
+  }
   c.ungradedSubmissions=held;
   for(const r of active.results)if(r.gradingPending){r.gradingPending=false;r.gradingReviewRequired=true;r.excludedFromVocabulary=true;r.credit=null;r.result='확인 필요'}
  }
@@ -2528,6 +2537,7 @@ function completeStudyRound(reason='completed'){
  storeLearnerCheckpoint(active.profile);localSave();
  cloudSave().then(ok=>{if(ok)warmDailyQuestions()});renderAll();show('home');
  alert(active.roundNumber+'회차 '+(reason==='time_limit'?'종료':'완료')+' · 실제 학습 '+studyHistory.formatStudyTime(activeTime(active))+
+  (pending.length?'\n채점 결과가 없는 답안 '+pending.length+'개를 미채점으로 보관했어요.':'')+
   (active.unfinishedWords.length?'\n미숙달 단어 '+active.unfinishedWords.length+'개는 다음 회차에서 자동 복습해요.':'\n핵심 어휘를 확인했고, 장기 기억은 다른 날 다시 점검해요.')+'\n원하면 다음 회차를 시작할 수 있어요.');
 }
 
@@ -2949,7 +2959,7 @@ $('answer').addEventListener('input',e=>{markStudyActivity(e);clearTimeout(answe
 document.addEventListener('pointerdown',markStudyActivity,{passive:true});
 document.addEventListener('wheel',markStudyActivity,{passive:true});
 document.addEventListener('touchmove',markStudyActivity,{passive:true});
-$('holdPendingGrades').onclick=()=>{void continuePendingLearning()};
+$('holdPendingGrades').onclick=()=>{void continuePendingLearning(true)};
  $('readingNext').onclick=nextReadingPractice;
  $('submit').onclick=()=>gradeCurrent(false);$('hint').onclick=showHint;$('dontKnow').onclick=()=>gradeCurrent(true);$('next').onclick=nextQuestion;$('introNext').onclick=nextIntro;
 if($('finishEarly')){$('finishEarly').textContent='잠시 쉬기';$('finishEarly').onclick=()=>{if(!session)return;if(session.mode==='level'){finishSession();return}pauseLearningClock();checkpointSession();localSave();cloudSave();show('home');renderResumeButton()}};$('mic').onclick=startVoice;
