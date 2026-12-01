@@ -7,6 +7,7 @@ import * as studyHistory from '../lib/study-history.js';
 import {AUTHORED_OWNER,AUTHORED_REVISION,authoredQuestionValid} from '../lib/authored-policy.js';
 import {DELIVERY_POLICY,localPracticeQuestion} from '../lib/local-delivery.js';
 import {sentenceUseQuestionValid} from '../lib/sentence-use-template.js';
+import {READING_EXPOSURE_POLICY,readingPassageById,prepareGuidedReading,chooseSupplementalReading,recordedExposure} from '../lib/reading-exposure.js';
 import {DAILY_POLICY,MINIMUM_STUDY_POLICY,MINIMUM_STUDY_MS,buildDailyPlan} from '../lib/daily-practice.js';
 import {calibratedWord,inTargetBand,isCoveragePlan,learningDay} from '../lib/learning-model.js';
 import {authoredCurriculum,authoredEntry} from '../api/authored-bank.js';
@@ -28,8 +29,8 @@ function fixture(elapsed=MINIMUM_STUDY_MS-1000,saved=null){
  class ClockDate extends Date{constructor(...args){super(...(args.length?args:[now]))}static now(){return now}}
  const nodes=new Map(),alerts=[],requests=[];
  const node=id=>{if(!nodes.has(id)){const classes=new Set();nodes.set(id,{id,textContent:'',innerHTML:'',value:'',disabled:false,style:{},appendChild(){},classList:{add(...xs){xs.forEach(x=>classes.add(x))},remove(...xs){xs.forEach(x=>classes.delete(x))},contains:x=>classes.has(x),toggle(x,on){if(on??!classes.has(x))classes.add(x);else classes.delete(x)}}})}return nodes.get(id)};
- const screens=['learn','intro','home','report'].map(node);
- const context=vm.createContext({studyHistory,AUTHORED_REVISION,authoredQuestionValid,sentenceUseQuestionValid,DELIVERY_POLICY,localPracticeQuestion,AbortSignal,structuredClone,console,Date:ClockDate,Math,Promise,Map,Set,setTimeout,clearTimeout,window:{scrollTo(){}},
+ const screens=['learn','intro','home','report','reading'].map(node);
+ const context=vm.createContext({studyHistory,READING_EXPOSURE_POLICY,readingPassageById,prepareGuidedReading,chooseSupplementalReading,recordedExposure,AUTHORED_REVISION,authoredQuestionValid,sentenceUseQuestionValid,DELIVERY_POLICY,localPracticeQuestion,AbortSignal,structuredClone,console,Date:ClockDate,Math,Promise,Map,Set,setTimeout,clearTimeout,window:{scrollTo(){}},
   document:{hidden:false,getElementById:node,createElement:()=>node('option'),querySelectorAll:s=>s==='.screen'?screens:[]},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},alert:x=>alerts.push(x),
   createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'fixture'}}})}})});
  const run=code=>vm.runInContext(code,context);
@@ -146,7 +147,7 @@ console.log('Guided grading boundary PASS: keep the saved round at 20 and 25 min
 
 const minimum=round(139_107);
 minimum.run(`session.roundPolicy=studyHistory.ROUND_POLICY;session.guidedPolicy=GUIDED_LEARNING_POLICY;
- session.readingPractice={completed:true};session.results[0]={...session.results[0],type:'subjective_recall'};
+ session.readingPractice={completed:true};session.results[0]={...session.results[0],type:'subjective_recall',credit:0,result:'×'};
  wordState(session.baseWords[0].w).nextReviewAt=dateAfter(today(),7);finishSession();`);
 assert.equal(minimum.run('session.completed'),undefined,'2:19 and all planned tasks cannot complete a guided round');
 assert.equal(minimum.run('session.preparation.plans[current].minimumPractice'),true);
@@ -162,6 +163,14 @@ assert.equal(minimum.run('session.results.at(-1).credit'),0);
 assert.equal(minimum.run('wordState(session.baseWords[0].w).nextReviewAt'),minimum.run('dateAfter(today(),7)'));
 assert.equal(minimum.run('child().unfinishedUsage[session.baseWords[0].w]'),undefined);
 assert.equal(minimum.requests.length,0,'a nonmatching supplemental recall never calls AI grading');
+await minimum.run('nextQuestion()');
+assert.equal(minimum.run('session.preparation.plans.filter(p=>p.minimumPractice).length'),1,'the missed word gets one retry');
+assert.equal(minimum.node('reading').classList.contains('active'),true,'running out of words opens a fresh reading passage');
+const supplemental=minimum.run('currentReadingPractice(session).id');
+minimum.run('answerReadingPractice(currentReadingPractice(session).passage.tasks[0].correct);pauseLearningClock();checkpointSession();session=null');
+await minimum.run('resumeLesson(child().activeLesson)');
+assert.equal(minimum.run('currentReadingPractice(session).id'),supplemental);
+assert.equal(minimum.run('currentReadingPractice(session).answers[0].correct'),true,'supplemental reading progress survives a reload');
 minimum.run('completeStudyRound()');
 assert.equal(minimum.run('session.completed'),undefined,'the completion endpoint itself enforces the minimum');
 minimum.run('pauseLearningClock();session.activeMs=20*60000-1;session.studyDays={[today()]:{activeMs:session.activeMs,timeKnown:true}};finishSession()');
@@ -178,11 +187,21 @@ earlyWait.run(`session.roundPolicy=studyHistory.ROUND_POLICY;session.guidedPolic
  session.results=[{...original,type:'subjective_recall',credit:null,gradingPending:true,gradingJobId:'waiting',excludedFromVocabulary:true}];
  session.gradingQueue=[{id:'waiting',index:0,word:original.word,answer:'대기 답안',status:'pending',nextRetryAt:Date.now()+60_000,pollPolicy:'status-poll-12.16.35'}];
  finishSession();`);
-assert.equal(earlyWait.node('learnType').textContent,'보충 복습','pending AI result must not prevent active study under 20 minutes');
+assert.equal(earlyWait.node('reading').classList.contains('active'),true,'pending AI result must not prevent active study under 20 minutes');
 assert.equal(earlyWait.run('session.gradingQueue[0].status'),'pending');
 assert.equal(earlyWait.run('session.completed'),undefined);
-assert.equal(earlyWait.node('holdPendingGrades').classList.contains('hidden'),true);
+assert.equal(earlyWait.run('Boolean(session.waitingForGradeResults)'),false);
 assert.equal(earlyWait.requests.length,0);
+
+const anotherWord=round();
+anotherWord.run(`session.roundPolicy=studyHistory.ROUND_POLICY;session.guidedPolicy=GUIDED_LEARNING_POLICY;
+ session.results[0].type='subjective_recall';session.readingPractice={completed:true};
+ const other=session.studyTopups.targets[0].plan.w;WORDS=[...WORDS.filter(w=>w.w!==other.w),other];
+ wordState(other.w).seen=2;wordState(other.w).nextReviewAt=dateAfter(today(),7);
+ finishSession();`);
+assert.equal(anotherWord.run('session.queue[current].w.w'),anotherWord.run('other.w'));
+assert.equal(anotherWord.run('session.baseWords.length'),1,'only previously learned vocabulary is used for extra recall');
+assert.equal(anotherWord.requests.length,0);
 
 const breadthTopup=round();
 breadthTopup.run("session.roundPolicy=studyHistory.ROUND_POLICY;session.readingPractice={completed:true};session.results.unshift({...session.results[0],credit:0,contextSuccess:false,result:'×'});finishSession()");
