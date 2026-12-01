@@ -1612,7 +1612,10 @@ function renderQuestion(savedHint=0){
  $('answer').value=q.open&&draft?.id===session.lessonId&&draft.nextIndex===current?String(draft.pendingAnswer||''):'';
  session.restoredDraft=null;
  $('options').innerHTML='';
- $('answer').classList.toggle('hidden',!q.open); $('voiceRow').classList.toggle('hidden',!q.open); $('submit').classList.toggle('hidden',!q.open);
+ $('answer').classList.toggle('hidden',!q.open); $('voiceRow').classList.toggle('hidden',!q.open);
+ const submit=$('submit'),grading=session.waitingForGrading===true;
+ submit.classList.toggle('hidden',!q.open);
+ submit.disabled=grading;submit.textContent=grading?'답안 확인 중…':'채점하기';
  $('answer').placeholder=q.type==='subjective_use'?'이 단어를 넣어 나만의 문장을 써 보세요.':'설명에 해당하는 단어를 써 보세요.';
  $('hint').classList.remove('hidden');$('dontKnow').classList.remove('hidden'); $('hint').disabled=false; $('hint').textContent='힌트';
  if(q.opts?.length)q.opts.forEach((o,i)=>{

@@ -145,6 +145,15 @@ assert.equal(stalled.node('home').classList.contains('active'),true);
 assert.equal(stalled.run('child().sessions[0].score'),100);
 console.log('Guided grading boundary PASS: keep the saved round at 20 and 25 minutes until the original grade can be retrieved.');
 
+const interruptedSubmission=round();
+interruptedSubmission.run(`session.results=[];current=0;
+ $('answer').value='';checkpointSession();session=null;
+ $('submit').disabled=true;$('submit').textContent='답안 확인 중…';`);
+await interruptedSubmission.run('resumeLesson(child().activeLesson)');
+assert.equal(interruptedSubmission.node('submit').classList.contains('hidden'),false);
+assert.equal(interruptedSubmission.node('submit').disabled,false,'a resumed question cannot inherit an earlier submission lock');
+assert.equal(interruptedSubmission.node('submit').textContent,'채점하기');
+
 const minimum=round(139_107);
 minimum.run(`session.roundPolicy=studyHistory.ROUND_POLICY;session.guidedPolicy=GUIDED_LEARNING_POLICY;
  session.readingPractice={completed:true};session.results[0]={...session.results[0],type:'subjective_recall',credit:0,result:'×'};
