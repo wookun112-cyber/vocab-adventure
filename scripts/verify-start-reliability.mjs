@@ -27,6 +27,12 @@ assert.equal(failed.run('scrollCount'),0);assert.equal(failed.run('preparingSess
 assert.equal(failed.node('startDaily').disabled,false);assert.equal(failed.node('startReview').disabled,false);
 assert.ok(failed.node('learningStartStatus').textContent);assert.equal(failed.node('cloudPill').textContent,'학습 시작 확인 필요');
 assert.equal(failed.run('JSON.stringify(child())'),before);assert.equal(failed.run('session'),null);
+// A failure can recover on the server while the learner stays on the home card.
+failed.run("recoveryRemote=makeRemoteLesson()");
+await failed.run("getPreparation('daily')");
+assert.ok(failed.node('learningStartStatus').classList.contains('hidden'),'the current profile clears a preparation failure when questions are confirmed ready');
+failed.run("setStudyStartStatus('저장 확인이 필요해요.',true);preparations.get(preparationKey('daily')).notify()");
+assert.equal(failed.node('learningStartStatus').textContent,'저장 확인이 필요해요.','a ready packet cannot dismiss a learner record warning');
 // A manual start joining a failed warm-up must still issue its own deliberate
 // retry once. It must not reuse the old failure or start browser generation.
 const retry=make();let release;retry.ctx.releaseWait=new Promise(r=>release=r);
