@@ -2,7 +2,7 @@ import {AUTHORED_OWNER,AUTHORED_REVISION,authoredQuestionValid} from './lib/auth
 import {sentenceUseQuestionValid} from './lib/sentence-use-template.js';
 import {DELIVERY_POLICY,localPracticeQuestion} from './lib/local-delivery.js';
 import * as studyHistory from './lib/study-history.js';
-import {READING_EXPOSURE_POLICY,readingPassageById,prepareReadingExposure,prepareGuidedReading,chooseSupplementalReading,recordedExposure} from './lib/reading-exposure.js';
+import {READING_EXPOSURE_POLICY,readingPassageById,prepareReadingExposure,prepareGuidedReading,chooseGuidedReading,chooseSupplementalReading,recordedExposure} from './lib/reading-exposure.js';
 import {DAILY_POLICY,MINIMUM_STUDY_POLICY,MINIMUM_STUDY_MS,minimumStudyReached,buildDailyPlan,usageCompleted,usageLessonComplete,nextUsagePlan,applyPendingReviewPolicy} from './lib/daily-practice.js';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
 import {copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceSenseCue,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
@@ -2500,26 +2500,30 @@ function practiceContent(q){
  const text=s=>String(s||'').normalize('NFKC').replace(/\s+/g,' ').trim();
  return JSON.stringify([text(q.q),text(q.ctx),(q.opts||[]).map(o=>text(o.t)).sort()]);
 }
+function guidedReviewMisses(active){
+ const latest=new Map(active.results.filter(r=>!r.minimumPractice&&!r.excludedFromVocabulary&&Number.isFinite(r.credit)).map(r=>[r.word,r]));
+ return new Map([...latest].filter(([,r])=>r.credit<1||r.hintUsed||r.revealed||r.copiedExample));
+}
 function appendGuidedMinimumPractice(active){
- const learner=child(),p=active.preparation,index=p.plans.length,ready=[...p.ready.values()];
+ const p=active.preparation,index=p.plans.length,ready=[...p.ready.values()];
+ const learner={...child(),difficulty:p.difficulty||child().difficulty};
  const practiced=new Set(p.plans.filter(plan=>plan.minimumPractice).map(plan=>plan.w.w));
  const pending=new Set((active.gradingQueue||[]).filter(job=>job.status!=='applied').map(job=>job.word));
- const latest=new Map(active.results.filter(r=>!r.minimumPractice&&!r.excludedFromVocabulary&&Number.isFinite(r.credit)).map(r=>[r.word,r]));
- const needed=active.baseWords.filter(w=>{
-  const r=latest.get(w.w);
-  return r&&(r.credit<1||r.hintUsed||r.revealed||r.copiedExample);
- });
- const eligible=w=>!practiced.has(w.w)&&!pending.has(w.w)&&isLearningTarget(w)&&w.d?.trim();
- const studied=selectLevelReviews(WORDS.filter(w=>eligible(w)&&!latest.has(w.w)&&!active.baseWords.some(target=>target.w===w.w)),learner,10,today(),{includeNotDue:true});
+ const misses=guidedReviewMisses(active);
  const displayed=new Set(ready.map(practiceContent));
- for(const w of [...needed.filter(eligible),...studied]){
-  const plan={id:String(index),w,type:'subjective_recall',stage:'check',taskDemand:'standard',minimumPractice:true,
-   review:true,practiceOnly:true,levelEligible:false,firstLearning:false,needsCard:false,answerSlot:index%5};
-  for(const source of [...(p.practicePool||[]).filter(q=>q.w?.w===w.w&&['mc_context','mc_usage'].includes(q.type)),null]){
-   const trial=source?{...plan,type:source.type,taskDemand:source.taskDemand,stage:'bridge'}:plan;
-   const item=localPracticeQuestion(trial,learner,source?[source]:[],ready,active.account);
+ for(const w of active.baseWords){
+  const miss=misses.get(w.w);
+  if(!miss||practiced.has(w.w)||pending.has(w.w)||!isLearningTarget(w))continue;
+  const pool=(p.practicePool||[]).filter(q=>q.w?.w===w.w&&q.type!==miss.type&&['mc_context','mc_usage'].includes(q.type));
+  for(const source of pool){
+   const plan={id:String(index),w,type:source.type,stage:'bridge',taskDemand:source.taskDemand,minimumPractice:true,
+    review:true,practiceOnly:true,levelEligible:false,remedial:true,firstLearning:false,needsCard:false,answerSlot:index%5};
+   // The bank may supply an approved fallback from an earlier round. The
+   // current round's passage and question checks still apply to that item.
+   const history=source.repeatedRemediation&&authoredQuestionValid(source,active.account)?{difficulty:learner.difficulty,words:{}}:learner;
+   const item=localPracticeQuestion(plan,history,[source],ready,active.account);
    if(!item||displayed.has(practiceContent(item)))continue;
-   p.append([trial]);p.ready.set(index,item);active.target=p.plans.length;p.notify();return true;
+   p.append([plan]);p.ready.set(index,item);active.target=p.plans.length;p.notify();return true;
   }
  }
  return false;
@@ -2528,7 +2532,10 @@ function continueGuidedReading(active){
  const saved=active.supplementalReadings??=[];
  if(!saved.length||saved.at(-1).completed){
   const seen=Object.fromEntries([...(child().readingSeen||[]),active.readingPractice?.id,...saved.map(p=>p.id)].filter(Boolean).map(id=>[id,true]));
-  const passage=chooseSupplementalReading(active.baseWords,seen,active.lessonId);
+  const misses=guidedReviewMisses(active);
+  const corrected=new Set(active.preparation.plans.filter(plan=>plan.minimumPractice).map(plan=>plan.w.w));
+  const focus=active.baseWords.filter(w=>misses.has(w.w)&&!corrected.has(w.w));
+  const passage=chooseGuidedReading(focus,seen,active.lessonId)||chooseSupplementalReading(active.baseWords,seen,active.lessonId);
   if(!passage)return false;
   saved.push(prepareGuidedReading(passage));
  }
