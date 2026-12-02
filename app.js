@@ -650,12 +650,13 @@ function savedLesson(profile=state.selected){
  if(!saved||!authUser)return null;
  return saved.account===authUser?.id&&saved.profile===profile?saved:null;
 }
-function setStudyStartStatus(message='',error=false){
+function setStudyStartStatus(message='',error=false,preparationFailure=false){
  const el=$('learningStartStatus');
  if(!el)return;
  el.textContent=String(message||'');
  el.classList.toggle('hidden',!message);
  el.classList.toggle('error',!!error);
+ el.classList.toggle('preparation-failure',preparationFailure);
 }
 function officialDailyCapReached(learner=child(),active=savedLesson()){
  return studyHistory.dailyStudyTime(learner,active,Date.now(),'daily')>=studyHistory.DAILY_STUDY_MAX_MS;
@@ -1131,6 +1132,7 @@ function createPreparation(meta,saved=[]){
      const failed=p.jobs.find(j=>j.indices.includes(0))?.error;
      const blocked=p.jobs.some(j=>j.error?.code==='ai_credit_exhausted');
      $('cloudPill').textContent=blocked?'API 잔액 확인 필요':failed?'문제 준비 지연 · 시작 버튼으로 재시도':p.queue.length>=p.baseCount?'학습 준비 완료':p.queue.length?'전체 문제 준비 중':'학습 문제 미리 준비 중';
+     if(!blocked&&!failed&&p.queue.length>=p.baseCount&&$('learningStartStatus')?.classList.contains('preparation-failure'))setStudyStartStatus();
      renderResumeButton();
    }
  };
@@ -1355,9 +1357,10 @@ function warmDailyQuestions(){
  if(!authUser||preparingSession||savedLesson()||(session&&!session.completed&&current<session.target))return;
  const profile=state.selected,account=authUser.id;
  getPreparation('daily').catch(error=>{
+  if(preparingSession)return;
   if(account!==authUser?.id||profile!==state.selected)return;
   if(error.noReviewCandidates){$('cloudPill').textContent=error.message;renderResumeButton();return}
-  if(error.code==='preparation_failed'){clearTimeout(preparationRetryTimer);preparationRetryTimer=null;$('cloudPill').textContent='문제 준비 오류 · 시작 버튼으로 재시도';setStudyStartStatus('문제 묶음을 저장하지 못했어요. 기다려도 자동으로 시작되지 않습니다. 시작 버튼으로 다시 시도해 주세요. 기존 학습 기록은 보관되어 있어요.',true);renderResumeButton();return}
+  if(error.code==='preparation_failed'){clearTimeout(preparationRetryTimer);preparationRetryTimer=null;$('cloudPill').textContent='문제 준비 오류 · 시작 버튼으로 재시도';setStudyStartStatus('문제 묶음을 저장하지 못했어요. 기다려도 자동으로 시작되지 않습니다. 시작 버튼으로 다시 시도해 주세요. 기존 학습 기록은 보관되어 있어요.',true,true);renderResumeButton();return}
   if(error.code==='ai_credit_exhausted'){preparationBlock={account,profile};$('cloudPill').textContent='API 잔액 확인 필요';renderResumeButton();return}
   $('cloudPill').textContent=error.preparationPending?'학습 문제 미리 준비 중':'시작 버튼으로 문제 준비 재시도';
   if(error.preparationPending){clearTimeout(preparationRetryTimer);preparationRetryTimer=setTimeout(()=>{if(account===authUser?.id&&profile===state.selected)warmDailyQuestions()},10000)}
@@ -1559,7 +1562,7 @@ async function buildSession(mode='daily'){
    current=0;introIndex=0;hintLevel=0;$('next').disabled=false;
    show('learn');renderQuestion();prefetchQuestions();setStudyStartStatus('');
  }catch(e){
-   if(state.selected===profile&&authUser?.id===account){if(e.code==='ai_credit_exhausted')preparationBlock={account,profile};if(!e.preparationPending)alert('문제 준비를 완료하지 못했어요. 학습 기록은 유지됩니다.\n'+String(e?.message||e));startFailure=e;setStudyStartStatus(e.preparationPending?'오늘 학습 문제를 준비 중입니다. 잠시 뒤 다시 눌러 주세요.':String(e?.message||e),!e.preparationPending);if(!$('home').classList.contains('active'))show('home')}
+   if(state.selected===profile&&authUser?.id===account){if(e.code==='ai_credit_exhausted')preparationBlock={account,profile};if(!e.preparationPending)alert('문제 준비를 완료하지 못했어요. 학습 기록은 유지됩니다.\n'+String(e?.message||e));startFailure=e;setStudyStartStatus(e.preparationPending?'오늘 학습 문제를 준비 중입니다. 잠시 뒤 다시 눌러 주세요.':String(e?.message||e),!e.preparationPending,e.code==='preparation_failed');if(!$('home').classList.contains('active'))show('home')}
  }finally{
    preparingSession=false;
    $(button).textContent=oldText;
@@ -2956,6 +2959,7 @@ async function applyAuth(sessionObj){
  $('textbookExercise')?.classList.add('hidden');
  textbookPractice?.reset();
  if(previousAccount!==nextUser?.id){
+  setStudyStartStatus();
   vocabularyIndex={account:nextUser?.id||null,rows:[],loaded:false,loading:false,error:'',task:null};
   vocabularyFilter={band:0,query:'',status:'all',page:0};
   if($('vocabularySearch'))$('vocabularySearch').value='';if($('vocabularyStatus'))$('vocabularyStatus').value='all';
@@ -3036,7 +3040,7 @@ $('evolutionGrid')?.addEventListener('click',e=>{const b=e.target.closest('[data
 $('customizationShop')?.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.cosmeticTab){cosmeticTab=b.dataset.cosmeticTab;cosmeticPreview=null;renderCustomization()}else if(b.dataset.cosmeticPreview)previewCosmetic(b.dataset.cosmeticPreview);else if(b.dataset.cosmeticApply)applyCosmetic(b.dataset.cosmeticApply);else if(b.dataset.cosmeticReset)resetCosmetic(b.dataset.cosmeticReset)});
 $('characterGrid')?.addEventListener('click',e=>{const button=e.target.closest('[data-character]');if(button)selectCharacter(button.dataset.character)});
 $('installBtn').onclick=async()=>{if(deferredPrompt){deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null}else alert('브라우저 메뉴에서 “앱 설치” 또는 “홈 화면에 추가”를 눌러주세요.')};
-document.querySelectorAll('[data-profile]').forEach(b=>b.onclick=()=>{pauseLearningClock();checkpointSession();if(session?.preparation)session.preparation.cancel();session=null;state.selected=b.dataset.profile;localSave();cloudSave();renderAll();show('home');warmDailyQuestions()});
+document.querySelectorAll('[data-profile]').forEach(b=>b.onclick=()=>{pauseLearningClock();checkpointSession();if(session?.preparation)session.preparation.cancel();session=null;state.selected=b.dataset.profile;setStudyStartStatus();localSave();cloudSave();renderAll();show('home');warmDailyQuestions()});
 document.querySelectorAll('[data-report-profile]').forEach(b=>b.onclick=()=>{reportProfile=b.dataset.reportProfile;reportHistoryPage=0;renderReport()});
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
 document.querySelectorAll('[data-wordbook-view]').forEach(b=>b.onclick=()=>{wordbookView=b.dataset.wordbookView;renderWordbook();if(wordbookView==='levels')loadVocabularyIndex()});
