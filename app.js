@@ -5,7 +5,7 @@ import * as studyHistory from './lib/study-history.js';
 import {READING_EXPOSURE_POLICY,readingPassageById,prepareReadingExposure,prepareGuidedReading,chooseGuidedReading,chooseSupplementalReading,recordedExposure} from './lib/reading-exposure.js';
 import {DAILY_POLICY,MINIMUM_STUDY_POLICY,MINIMUM_STUDY_MS,minimumStudyReached,buildDailyPlan,usageCompleted,usageLessonComplete,nextUsagePlan,applyPendingReviewPolicy} from './lib/daily-practice.js';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
-import {copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceSenseCue,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
+import {copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
 const SUPABASE_URL='https://qhqumfgbbsurgmlpyira.supabase.co';
 const SUPABASE_KEY='sb_publishable_c7R0cHF0-lY7D7MA9xJoog_x6BLpUMN';
 const AUTH_LOGIN_TIMEOUT_MS=12000;
@@ -2360,6 +2360,7 @@ function renderReadingPractice(){
  $('readingPrompt').textContent=q.prompt;$('readingOptions').innerHTML='';
  $('readingOptions').setAttribute?.('aria-label','어휘 이해 문제 선택지');
  $('readingReviewDraft')?.classList.add('hidden');
+ $('readingPreviousReviewDraft')?.classList.add('hidden');
  for(let i=0;i<q.options.length;i++){
   const b=document.createElement('button');b.type='button';b.className='option';b.textContent=(i+1)+'번 · '+q.options[i];
   if(answered){b.disabled=true;if(i===q.correct)b.classList.add('correct');else if(i===answered.choice&&!answered.correct)b.classList.add('wrong')}
@@ -2392,7 +2393,8 @@ function nextReadingPractice(){
  if(active.minimumReview){
   if(stopAtDailyLimit())return;
   const progress=active.minimumReviewProgress;
-  progress.index=progress.index<minimumReviewWords(active).length?progress.index+1:0;
+  const reviewLength=minimumReviewWords(active).length*2;
+  progress.index=progress.index+1<reviewLength?progress.index+1:0;
   renderMinimumReview(active);return;
  }
  const saved=currentReadingPractice(active);if(!saved||saved.completed)return;
@@ -2556,26 +2558,42 @@ function renderMinimumReview(active){
  active.minimumReview=true;
  if(!$('reading').classList.contains('active'))show('reading');
  if(active.completed||active.waitingForGradeResults)return;
- const words=minimumReviewWords(active),progress=active.minimumReviewProgress??={index:0,draft:''};
- const index=progress.index=clamp(Math.floor(Number(progress.index)||0),0,words.length),w=words[index];
+ const words=minimumReviewWords(active),progress=active.minimumReviewProgress??={index:0};
+ const index=progress.index=clamp(Math.floor(Number(progress.index)||0),0,Math.max(0,words.length*2-1));
+ const reviewWord=words[index],writingWord=words[index-words.length];
  beginLearningWindow('review:'+active.lessonId+':'+index);
  if(active.completed||active.waitingForGradeResults)return;
- $('readingCounter').textContent=active.roundNumber+'회차 · '+(w?'어휘 복습 '+(index+1)+' / '+words.length:'문장 연습');
- $('readingGuide').textContent=w?'뜻을 떠올린 뒤 단어를 눌러 확인하고, 다음 단어로 넘어가세요.':'복습 단어를 넣어 문장을 써 보세요. 학습 시간이 20분에 이르면 자동으로 마쳐요.';
- $('readingTopic').textContent=w?'오늘 배운 어휘':'내가 만든 문장';
- $('readingText').textContent='';$('readingPrompt').textContent='';
- $('readingWords').classList.toggle('hidden',!!w||!words.length);
- $('readingWords').textContent=w?'':words.map(word=>word.w).join(' · ');
+ const exerciseNumber=reviewWord?index+1:index-words.length+1;
+ const title=reviewWord?'어휘 복습':writingWord?'문장 연습':'복습';
+ $('readingCounter').textContent=active.roundNumber+'회차 · '+title+(words.length?' '+exerciseNumber+' / '+words.length:'');
+ $('readingGuide').textContent=reviewWord?'뜻을 떠올린 뒤 단어를 눌러 확인하고, 다음 단어로 넘어가세요.':'학습 시간이 20분에 이르면 자동으로 마쳐요.';
+ $('readingTopic').textContent=reviewWord?'오늘 배운 어휘':'내가 만든 문장';
+ $('readingText').textContent='';
+ $('readingPrompt').textContent=writingWord?sentenceWritingTask(writingWord.w).prompt:'';
+ $('readingWords').classList.add('hidden');
+ $('readingWords').textContent='';
  $('readingFeedback').className='feedback hidden';
  $('readingNext').classList.toggle('hidden',!words.length);
- $('readingNext').textContent=w?(index+1<words.length?'다음 복습 단어':'문장 연습으로'):'복습 단어 다시 보기';
+ const next=$('readingNext');
+ if(reviewWord)next.textContent=index+1<words.length?'다음 복습 단어':'문장 연습으로';
+ else next.textContent=exerciseNumber<words.length?'다음 어휘':'복습 단어 다시 보기';
  const draft=$('readingReviewDraft');
- draft?.classList.toggle('hidden',!!w);
- if(draft&&!w)draft.value=String(progress.draft||'').slice(0,1000);
+ if(draft){
+  draft.classList.toggle('hidden',!writingWord);
+  draft.dataset.word=writingWord?.w||'';
+  draft.value=writingWord?(progress.drafts?.[writingWord.w]||''):'';
+ }
+ const previousDraft=$('readingPreviousReviewDraft');
+ if(previousDraft){
+  const showPrevious=writingWord&&exerciseNumber===1&&progress.draft?.trim();
+  previousDraft.classList.toggle('hidden',!showPrevious);
+  if(!showPrevious)previousDraft.open=false;
+  $('readingPreviousReviewText').textContent=showPrevious?progress.draft:'';
+ }
  const options=$('readingOptions');options.replaceChildren();options.setAttribute?.('aria-label','복습 어휘');
- if(w){
+ if(reviewWord){
   const card=document.createElement('details'),word=document.createElement('summary'),definition=document.createElement('p');
-  card.className='option';word.textContent=w.w;definition.textContent=w.d;
+  card.className='option';word.textContent=reviewWord.w;definition.textContent=reviewWord.d;
   card.append(word,definition);options.appendChild(card);
  }
  checkpointSession();localSave();cloudSave();
@@ -3083,8 +3101,10 @@ $('startDaily').onclick=()=>buildSession('daily');$('startReview').onclick=()=>b
 let answerCheckpointTimer=null;
 $('answer').addEventListener('input',e=>{markStudyActivity(e);clearTimeout(answerCheckpointTimer);answerCheckpointTimer=setTimeout(()=>{if(session&&canSaveLearning()){checkpointSession();localSave()}},500)});
 $('readingReviewDraft')?.addEventListener('input',e=>{
- if(!session?.minimumReview||!session.minimumReviewProgress)return;
- session.minimumReviewProgress.draft=e.target.value.slice(0,1000);markStudyActivity(e);
+ const word=e.target.dataset.word,progress=session?.minimumReviewProgress;
+ if(!session?.minimumReview||!progress||!word)return;
+ const drafts=progress.drafts??={};
+ drafts[word]=e.target.value.slice(0,1000);markStudyActivity(e);
  clearTimeout(answerCheckpointTimer);answerCheckpointTimer=setTimeout(()=>{if(session&&canSaveLearning()&&checkpointSession()){localSave();cloudSave()}},500);
 });
 document.addEventListener('pointerdown',markStudyActivity,{passive:true});
