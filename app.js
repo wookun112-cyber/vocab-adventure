@@ -704,6 +704,7 @@ function checkpointSession(){
   version:1,engine:active.engine||PREPARATION_ENGINE,id:active.lessonId,account:active.account,profile:active.profile,
   guidedPolicy:active.guidedPolicy||null,sentenceCyclePolicy:active.sentenceCyclePolicy||null,roundPolicy:active.roundPolicy||null,roundNumber:active.roundNumber||null,readingPractice:active.readingPractice||null,
   ...(active.supplementalReadings?.length?{supplementalReadings:active.supplementalReadings}:{}),
+  ...(active.minimumReviewProgress?{minimumReviewProgress:active.minimumReviewProgress}:{}),
   mode:active.mode,created:p.created,difficulty:active.difficulty,ability:active.ability,
   target:active.target,max:active.max,baseCount:p.baseCount,completionPolicy:active.completionPolicy,newWords:active.newWords,baseWords:active.baseWords,
   plans:p.plans,ready:[...p.ready],practicePool:p.practicePool||[],deliveryPolicy:p.deliveryPolicy||null,results:active.results,nextIndex,
@@ -824,6 +825,7 @@ let needsRecovery=saved.mode==='daily'&&Array.from({length:saved.baseCount||save
  session={guidedPolicy:saved.guidedPolicy||null,sentenceCyclePolicy:saved.sentenceCyclePolicy||null,roundPolicy:saved.roundPolicy,roundNumber:saved.roundNumber,readingPractice:saved.readingPractice||null,reviewPolicy:saved.reviewPolicy,deferredReview:saved.deferredReview,vocabularyPolicy:saved.vocabularyPolicy,deferredVocabulary:saved.deferredVocabulary,engine:saved.engine,model:saved.model,introAt:saved.introAt||0,introWords:eligibleIntro,introCursor:eligibleCursor,introDone:saved.introDone!==false||eligibleCursor>=eligibleIntro.length,activeMs:saved.activeMs||0,clockStarted:null,mode:saved.mode,queue:p.queue,preparation:p,results:saved.results.slice(),target:saved.target,max:saved.mode==='level'?(saved.max||30):null,completionPolicy:saved.mode==='level'?null:(saved.completionPolicy||null),difficulty:saved.difficulty,ability:saved.ability,intros:[],newWords:saved.newWords,baseWords:saved.baseWords,validated:true,loadingQuestions:null,profile,account,lessonId:saved.id};
  Object.defineProperty(session,'pendingPlans',{get:()=>p.plans.slice(p.queue.length)});
  session.supplementalReadings=saved.supplementalReadings||[];
+ session.minimumReviewProgress=saved.minimumReviewProgress?{...saved.minimumReviewProgress}:null;
  session.gradingQueue=(saved.gradingQueue||[]).map(j=>({...j,
   ...(j.status==='sending'||j.status==='needs_review'&&studyHistory.isStudyRound(saved)?{status:'pending',nextRetryAt:0}:{})}));
  session.restoredDraft={index:saved.nextIndex,value:String(saved.pendingAnswer||'')};
@@ -2356,6 +2358,8 @@ function renderReadingPractice(){
  $('readingWords').classList.toggle('hidden',!passage.words.length);
  $('readingWords').textContent=passage.words.length?'글에서 만난 단어: '+passage.words.join(' · '):'';
  $('readingPrompt').textContent=q.prompt;$('readingOptions').innerHTML='';
+ $('readingOptions').setAttribute?.('aria-label','어휘 이해 문제 선택지');
+ $('readingReviewDraft')?.classList.add('hidden');
  for(let i=0;i<q.options.length;i++){
   const b=document.createElement('button');b.type='button';b.className='option';b.textContent=(i+1)+'번 · '+q.options[i];
   if(answered){b.disabled=true;if(i===q.correct)b.classList.add('correct');else if(i===answered.choice&&!answered.correct)b.classList.add('wrong')}
@@ -2384,7 +2388,13 @@ function answerReadingPractice(choice){
 }
 function nextReadingPractice(){
  const active=session;
- if(!studyHistory.isBreadthRound(active)||active.completed||active.minimumReview)return;
+ if(!studyHistory.isBreadthRound(active)||active.completed)return;
+ if(active.minimumReview){
+  if(stopAtDailyLimit())return;
+  const progress=active.minimumReviewProgress;
+  progress.index=progress.index<minimumReviewWords(active).length?progress.index+1:0;
+  renderMinimumReview(active);return;
+ }
  const saved=currentReadingPractice(active);if(!saved||saved.completed)return;
  const passage=saved.passage||readingPassageById(saved.id),step=Number(saved.step)||0;
  if(!passage||!saved.answers?.some(a=>a.index===step))return;
@@ -2541,20 +2551,32 @@ function continueGuidedReading(active){
  }
  show('reading');renderReadingPractice();return true;
 }
+function minimumReviewWords(active){return active.baseWords.filter(w=>isLearningTarget(w)&&w.d?.trim())}
 function renderMinimumReview(active){
  active.minimumReview=true;
- show('reading');if(active.completed||active.waitingForGradeResults)return;
- beginLearningWindow('review:'+active.lessonId);
- $('readingCounter').textContent=active.roundNumber+'회차 · 어휘 복습';
- $('readingGuide').textContent='단어의 뜻을 떠올린 뒤 단어를 눌러 확인하고, 오늘 배운 단어로 새로운 문장을 만들어 보세요.';
- $('readingTopic').textContent='오늘 배운 어휘';
- $('readingText').textContent='';$('readingWords').classList.add('hidden');$('readingPrompt').textContent='';
- $('readingFeedback').className='feedback hidden';$('readingNext').classList.add('hidden');
- $('readingOptions').replaceChildren();
- for(const w of active.baseWords.filter(w=>isLearningTarget(w)&&w.d?.trim())){
+ if(!$('reading').classList.contains('active'))show('reading');
+ if(active.completed||active.waitingForGradeResults)return;
+ const words=minimumReviewWords(active),progress=active.minimumReviewProgress??={index:0,draft:''};
+ const index=progress.index=clamp(Math.floor(Number(progress.index)||0),0,words.length),w=words[index];
+ beginLearningWindow('review:'+active.lessonId+':'+index);
+ if(active.completed||active.waitingForGradeResults)return;
+ $('readingCounter').textContent=active.roundNumber+'회차 · '+(w?'어휘 복습 '+(index+1)+' / '+words.length:'문장 연습');
+ $('readingGuide').textContent=w?'뜻을 떠올린 뒤 단어를 눌러 확인하고, 다음 단어로 넘어가세요.':'복습 단어를 넣어 문장을 써 보세요. 학습 시간이 20분에 이르면 자동으로 마쳐요.';
+ $('readingTopic').textContent=w?'오늘 배운 어휘':'내가 만든 문장';
+ $('readingText').textContent='';$('readingPrompt').textContent='';
+ $('readingWords').classList.toggle('hidden',!!w||!words.length);
+ $('readingWords').textContent=w?'':words.map(word=>word.w).join(' · ');
+ $('readingFeedback').className='feedback hidden';
+ $('readingNext').classList.toggle('hidden',!words.length);
+ $('readingNext').textContent=w?(index+1<words.length?'다음 복습 단어':'문장 연습으로'):'복습 단어 다시 보기';
+ const draft=$('readingReviewDraft');
+ draft?.classList.toggle('hidden',!!w);
+ if(draft&&!w)draft.value=String(progress.draft||'').slice(0,1000);
+ const options=$('readingOptions');options.replaceChildren();options.setAttribute?.('aria-label','복습 어휘');
+ if(w){
   const card=document.createElement('details'),word=document.createElement('summary'),definition=document.createElement('p');
   card.className='option';word.textContent=w.w;definition.textContent=w.d;
-  card.append(word,definition);$('readingOptions').appendChild(card);
+  card.append(word,definition);options.appendChild(card);
  }
  checkpointSession();localSave();cloudSave();
 }
@@ -3060,6 +3082,11 @@ $('vocabularyPages')?.addEventListener('click',e=>{const b=e.target.closest('[da
 $('startDaily').onclick=()=>buildSession('daily');$('startReview').onclick=()=>buildSession('review');$('levelTest').onclick=()=>buildSession('level');
 let answerCheckpointTimer=null;
 $('answer').addEventListener('input',e=>{markStudyActivity(e);clearTimeout(answerCheckpointTimer);answerCheckpointTimer=setTimeout(()=>{if(session&&canSaveLearning()){checkpointSession();localSave()}},500)});
+$('readingReviewDraft')?.addEventListener('input',e=>{
+ if(!session?.minimumReview||!session.minimumReviewProgress)return;
+ session.minimumReviewProgress.draft=e.target.value.slice(0,1000);markStudyActivity(e);
+ clearTimeout(answerCheckpointTimer);answerCheckpointTimer=setTimeout(()=>{if(session&&canSaveLearning()&&checkpointSession()){localSave();cloudSave()}},500);
+});
 document.addEventListener('pointerdown',markStudyActivity,{passive:true});
 document.addEventListener('wheel',markStudyActivity,{passive:true});
 document.addEventListener('touchmove',markStudyActivity,{passive:true});
@@ -3122,6 +3149,7 @@ setInterval(()=>{if(!document.hidden&&session&&!session.completed&&['learn','int
 
 setInterval(()=>{
  if(document.hidden)return;
+ if(session?.minimumReview&&$('reading').classList.contains('active')&&!stopAtDailyLimit())renderStudyClock();
  // Repaint recovery eligibility even when the grade poll is blocked or paused.
  if(session?.waitingForGradeResults)renderGradingProgress(session);
  processGradingQueue(session);

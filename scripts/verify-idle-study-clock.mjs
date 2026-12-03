@@ -25,6 +25,18 @@ assert.equal(a.studyIdle.remainingMs,0,'same question never replenishes an expir
 studyHistory.beginStudyWindow(a,'feedback:0',start+3600000,true);a.clockStarted=start+3600000;
 studyHistory.captureStudyClock(a,start+3610000);assert.equal(a.activeMs,20000);
 
+const review={lessonId:'review-window',activeMs:0,clockStarted:start};
+studyHistory.beginStudyWindow(review,'review:lesson:0',start);
+assert.equal(studyHistory.activeStudyTime(review,start+35000),35000,'the review card allows reading and thinking without repeated taps');
+studyHistory.captureStudyClock(review,start+180000);
+assert.equal(review.activeMs,60000,'inactive review time is bounded');
+studyHistory.beginStudyWindow(review,'review:lesson:0',start+180000);
+assert.equal(studyHistory.studyWindowRemaining(review,start+180000),0,'reopening the same review card retains its idle state');
+studyHistory.recordStudyActivity(review,start+190000);
+assert.equal(studyHistory.activeStudyTime(review,start+250000),120000,'practice input renews the review allowance');
+studyHistory.beginStudyWindow(review,'question:1',start+250000);
+assert.equal(studyHistory.studyWindowRemaining(review,start+250000),10000,'ordinary questions retain their interaction limit');
+
 // The allowance is accumulated foreground study, including accurate midnight split.
 const midnight=at('2026-10-11T23:59:55+09:00');
 a={lessonId:'midnight',activeMs:0,clockStarted:midnight};studyHistory.beginStudyWindow(a,'question:0',midnight);
