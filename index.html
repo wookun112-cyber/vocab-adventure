@@ -127,7 +127,10 @@
   <p id="readingWords" class="muted reading-word-list"></p>
   <p id="readingPrompt" class="question"></p>
   <div id="readingOptions" class="options" role="group" aria-label="어휘 이해 문제 선택지"></div>
-  <textarea id="readingReviewDraft" class="hidden" maxlength="1000" aria-label="복습 연습 문장" placeholder="오늘 배운 단어를 넣어 문장을 써 보세요."></textarea>
+  <textarea id="readingReviewDraft" class="hidden" maxlength="1000" aria-label="내가 만든 문장" aria-describedby="readingPrompt" placeholder="문장 하나를 써 보세요."></textarea>
+  <details id="readingPreviousReviewDraft" class="hidden">
+   <summary>이전 연습 메모</summary><p id="readingPreviousReviewText" class="reading-passage"></p>
+  </details>
   <div id="readingFeedback" class="feedback hidden" role="status" aria-live="polite"></div>
   <button id="readingNext" type="button" class="primary wide hidden">다음 문제</button>
  </div>
