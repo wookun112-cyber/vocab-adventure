@@ -2393,9 +2393,11 @@ function nextReadingPractice(){
  if(active.minimumReview){
   if(stopAtDailyLimit())return;
   const progress=active.minimumReviewProgress;
-  const reviewLength=minimumReviewWords(active).length*2;
-  progress.index=progress.index+1<reviewLength?progress.index+1:0;
-  renderMinimumReview(active);return;
+  const wordCount=minimumReviewWords(active).length,nextIndex=progress.index+1;
+  if(nextIndex>=wordCount*2)progress.writingFinished=true;
+  const reviewLength=progress.writingFinished?wordCount:wordCount*2;
+  progress.index=nextIndex<reviewLength?nextIndex:0;
+  renderMinimumReview(active);window.scrollTo(0,0);return;
  }
  const saved=currentReadingPractice(active);if(!saved||saved.completed)return;
  const passage=saved.passage||readingPassageById(saved.id),step=Number(saved.step)||0;
@@ -2559,24 +2561,29 @@ function renderMinimumReview(active){
  if(!$('reading').classList.contains('active'))show('reading');
  if(active.completed||active.waitingForGradeResults)return;
  const words=minimumReviewWords(active),progress=active.minimumReviewProgress??={index:0};
- const index=progress.index=clamp(Math.floor(Number(progress.index)||0),0,Math.max(0,words.length*2-1));
+ // Older checkpoints can have a sentence saved for every word and still be on
+ // the first writing prompt of the next cycle.
+ progress.writingFinished??=words.length>0&&words.every(word=>progress.drafts?.[word.w]?.trim());
+ const recalling=progress.writingFinished;
+ const savedIndex=clamp(Math.floor(Number(progress.index)||0),0,Math.max(0,words.length*2-1));
+ const index=progress.index=recalling&&savedIndex>=words.length?0:savedIndex;
  const reviewWord=words[index],writingWord=words[index-words.length];
  beginLearningWindow('review:'+active.lessonId+':'+index);
  if(active.completed||active.waitingForGradeResults)return;
  const exerciseNumber=reviewWord?index+1:index-words.length+1;
- const title=reviewWord?'어휘 복습':writingWord?'문장 연습':'복습';
+ const title=reviewWord?(recalling?'뜻 보고 떠올리기':'어휘 복습'):writingWord?'문장 연습':'복습';
  $('readingCounter').textContent=active.roundNumber+'회차 · '+title+(words.length?' '+exerciseNumber+' / '+words.length:'');
- $('readingGuide').textContent=reviewWord?'뜻을 떠올린 뒤 단어를 눌러 확인하고, 다음 단어로 넘어가세요.':'학습 시간이 20분에 이르면 자동으로 마쳐요.';
- $('readingTopic').textContent=reviewWord?'오늘 배운 어휘':'내가 만든 문장';
+ $('readingGuide').textContent=recalling?'문장 연습을 마쳤어요. 뜻을 읽고 어휘 하나를 떠올린 다음, 맞았는지 확인하세요.':reviewWord?'뜻을 떠올린 뒤 단어를 눌러 확인하고, 다음 단어로 넘어가세요.':'학습 시간이 20분에 이르면 자동으로 마쳐요.';
+ $('readingTopic').textContent=reviewWord?(recalling?'마지막 복습':'오늘 배운 어휘'):'내가 만든 문장';
  $('readingText').textContent='';
- $('readingPrompt').textContent=writingWord?sentenceWritingTask(writingWord.w).prompt:'';
+ $('readingPrompt').textContent=writingWord?sentenceWritingTask(writingWord.w).prompt:recalling&&reviewWord?reviewWord.d:'';
  $('readingWords').classList.add('hidden');
  $('readingWords').textContent='';
  $('readingFeedback').className='feedback hidden';
  $('readingNext').classList.toggle('hidden',!words.length);
  const next=$('readingNext');
- if(reviewWord)next.textContent=index+1<words.length?'다음 복습 단어':'문장 연습으로';
- else next.textContent=exerciseNumber<words.length?'다음 어휘':'복습 단어 다시 보기';
+ if(reviewWord)next.textContent=recalling||index+1<words.length?'다음 복습 단어':'문장 연습으로';
+ else next.textContent=exerciseNumber<words.length?'다음 어휘':'뜻 보고 복습하기';
  const draft=$('readingReviewDraft');
  if(draft){
   draft.classList.toggle('hidden',!writingWord);
@@ -2585,16 +2592,23 @@ function renderMinimumReview(active){
  }
  const previousDraft=$('readingPreviousReviewDraft');
  if(previousDraft){
-  const showPrevious=writingWord&&exerciseNumber===1&&progress.draft?.trim();
+  const showPrevious=(writingWord||recalling)&&exerciseNumber===1&&progress.draft?.trim();
   previousDraft.classList.toggle('hidden',!showPrevious);
   if(!showPrevious)previousDraft.open=false;
   $('readingPreviousReviewText').textContent=showPrevious?progress.draft:'';
  }
  const options=$('readingOptions');options.replaceChildren();options.setAttribute?.('aria-label','복습 어휘');
  if(reviewWord){
-  const card=document.createElement('details'),word=document.createElement('summary'),definition=document.createElement('p');
-  card.className='option';word.textContent=reviewWord.w;definition.textContent=reviewWord.d;
-  card.append(word,definition);options.appendChild(card);
+  const card=document.createElement('details'),summary=document.createElement('summary'),answer=document.createElement('p');
+  card.className='option';summary.textContent=recalling?'단어 확인':reviewWord.w;
+  answer.textContent=recalling?reviewWord.w:reviewWord.d;
+  card.append(summary,answer);
+  const sentence=recalling?progress.drafts?.[reviewWord.w]?.trim():'';
+  if(sentence){
+   const example=document.createElement('p');example.textContent='내가 쓴 문장 · '+sentence;
+   card.appendChild(example);
+  }
+  options.appendChild(card);
  }
  checkpointSession();localSave();cloudSave();
 }
