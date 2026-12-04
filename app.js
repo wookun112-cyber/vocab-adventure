@@ -2394,9 +2394,10 @@ function nextReadingPractice(){
   if(stopAtDailyLimit())return;
   const progress=active.minimumReviewProgress;
   const wordCount=minimumReviewWords(active).length,nextIndex=progress.index+1;
-  if(nextIndex>=wordCount*2)progress.writingFinished=true;
-  const reviewLength=progress.writingFinished?wordCount:wordCount*2;
-  progress.index=nextIndex<reviewLength?nextIndex:0;
+  if(nextIndex>=wordCount*2){
+   progress.writingFinished=true;
+   progress.index=wordCount;
+  }else progress.index=nextIndex;
   renderMinimumReview(active);window.scrollTo(0,0);return;
  }
  const saved=currentReadingPractice(active);if(!saved||saved.completed)return;
@@ -2555,35 +2556,37 @@ function continueGuidedReading(active){
  }
  show('reading');renderReadingPractice();return true;
 }
+const FINAL_SENTENCE_START_MS=studyHistory.ROUND_MIN_MS-3*60*1000;
 function minimumReviewWords(active){return active.baseWords.filter(w=>isLearningTarget(w)&&w.d?.trim())}
 function renderMinimumReview(active){
  active.minimumReview=true;
  if(!$('reading').classList.contains('active'))show('reading');
  if(active.completed||active.waitingForGradeResults)return;
  const words=minimumReviewWords(active),progress=active.minimumReviewProgress??={index:0};
- // Older checkpoints can have a sentence saved for every word and still be on
- // the first writing prompt of the next cycle.
+ // Completed sentence drafts from either previous review order remain editable.
  progress.writingFinished??=words.length>0&&words.every(word=>progress.drafts?.[word.w]?.trim());
- const recalling=progress.writingFinished;
  const savedIndex=clamp(Math.floor(Number(progress.index)||0),0,Math.max(0,words.length*2-1));
- const index=progress.index=recalling&&savedIndex>=words.length?0:savedIndex;
+ const revising=progress.writingFinished;
+ const startWriting=words.length&&savedIndex<words.length&&(revising||activeTime(active)>=FINAL_SENTENCE_START_MS);
+ const index=progress.index=startWriting?words.length+(revising?savedIndex:0):savedIndex;
  const reviewWord=words[index],writingWord=words[index-words.length];
  beginLearningWindow('review:'+active.lessonId+':'+index);
  if(active.completed||active.waitingForGradeResults)return;
  const exerciseNumber=reviewWord?index+1:index-words.length+1;
- const title=reviewWord?(recalling?'뜻 보고 떠올리기':'어휘 복습'):writingWord?'문장 연습':'복습';
+ const title=reviewWord?'뜻 보고 떠올리기':writingWord?'문장 만들기':'복습';
  $('readingCounter').textContent=active.roundNumber+'회차 · '+title+(words.length?' '+exerciseNumber+' / '+words.length:'');
- $('readingGuide').textContent=recalling?'문장 연습을 마쳤어요. 뜻을 읽고 어휘 하나를 떠올린 다음, 맞았는지 확인하세요.':reviewWord?'뜻을 떠올린 뒤 단어를 눌러 확인하고, 다음 단어로 넘어가세요.':'학습 시간이 20분에 이르면 자동으로 마쳐요.';
- $('readingTopic').textContent=reviewWord?(recalling?'마지막 복습':'오늘 배운 어휘'):'내가 만든 문장';
+ $('readingGuide').textContent=reviewWord?'뜻을 읽고 어휘 하나를 떠올린 뒤 확인하세요. 마지막에는 배운 어휘로 문장을 만들어요.':revising?'쓴 문장을 읽고, 단어의 뜻이 더 잘 드러나도록 다듬어 보세요.':'배운 어휘로 문장 하나를 만들어 마무리해요.';
+ $('readingTopic').textContent=reviewWord?'오늘 배운 어휘':revising?'내 문장 점검':'마지막 학습';
  $('readingText').textContent='';
- $('readingPrompt').textContent=writingWord?sentenceWritingTask(writingWord.w).prompt:recalling&&reviewWord?reviewWord.d:'';
+ $('readingPrompt').textContent=reviewWord?reviewWord.d:writingWord?(revising?'‘'+writingWord.w+'’':sentenceWritingTask(writingWord.w).prompt):'';
  $('readingWords').classList.add('hidden');
  $('readingWords').textContent='';
  $('readingFeedback').className='feedback hidden';
  $('readingNext').classList.toggle('hidden',!words.length);
  const next=$('readingNext');
- if(reviewWord)next.textContent=recalling||index+1<words.length?'다음 복습 단어':'문장 연습으로';
- else next.textContent=exerciseNumber<words.length?'다음 어휘':'뜻 보고 복습하기';
+ if(reviewWord)next.textContent=index+1<words.length?'다음 복습 단어':'문장 만들기 시작';
+ else if(revising)next.textContent='다음 내 문장';
+ else next.textContent=exerciseNumber<words.length?'다음 어휘':'내 문장 확인하기';
  const draft=$('readingReviewDraft');
  if(draft){
   draft.classList.toggle('hidden',!writingWord);
@@ -2592,7 +2595,7 @@ function renderMinimumReview(active){
  }
  const previousDraft=$('readingPreviousReviewDraft');
  if(previousDraft){
-  const showPrevious=(writingWord||recalling)&&exerciseNumber===1&&progress.draft?.trim();
+  const showPrevious=writingWord&&exerciseNumber===1&&progress.draft?.trim();
   previousDraft.classList.toggle('hidden',!showPrevious);
   if(!showPrevious)previousDraft.open=false;
   $('readingPreviousReviewText').textContent=showPrevious?progress.draft:'';
@@ -2600,15 +2603,8 @@ function renderMinimumReview(active){
  const options=$('readingOptions');options.replaceChildren();options.setAttribute?.('aria-label','복습 어휘');
  if(reviewWord){
   const card=document.createElement('details'),summary=document.createElement('summary'),answer=document.createElement('p');
-  card.className='option';summary.textContent=recalling?'단어 확인':reviewWord.w;
-  answer.textContent=recalling?reviewWord.w:reviewWord.d;
-  card.append(summary,answer);
-  const sentence=recalling?progress.drafts?.[reviewWord.w]?.trim():'';
-  if(sentence){
-   const example=document.createElement('p');example.textContent='내가 쓴 문장 · '+sentence;
-   card.appendChild(example);
-  }
-  options.appendChild(card);
+  card.className='option';summary.textContent='단어 확인';answer.textContent=reviewWord.w;
+  card.append(summary,answer);options.appendChild(card);
  }
  checkpointSession();localSave();cloudSave();
 }
@@ -3183,7 +3179,11 @@ setInterval(()=>{if(!document.hidden&&session&&!session.completed&&['learn','int
 
 setInterval(()=>{
  if(document.hidden)return;
- if(session?.minimumReview&&$('reading').classList.contains('active')&&!stopAtDailyLimit())renderStudyClock();
+ if(session?.minimumReview&&$('reading').classList.contains('active')&&!stopAtDailyLimit()){
+  if(activeTime()>=FINAL_SENTENCE_START_MS&&session.minimumReviewProgress?.index<minimumReviewWords(session).length){
+   renderMinimumReview(session);window.scrollTo(0,0);
+  }else renderStudyClock();
+ }
  // Repaint recovery eligibility even when the grade poll is blocked or paused.
  if(session?.waitingForGradeResults)renderGradingProgress(session);
  processGradingQueue(session);
