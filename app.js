@@ -5,7 +5,7 @@ import * as studyHistory from './lib/study-history.js';
 import {READING_EXPOSURE_POLICY,readingPassageById,prepareReadingExposure,prepareGuidedReading,chooseGuidedReading,chooseSupplementalReading,recordedExposure} from './lib/reading-exposure.js';
 import {DAILY_POLICY,MINIMUM_STUDY_POLICY,MINIMUM_STUDY_MS,minimumStudyReached,buildDailyPlan,usageCompleted,usageLessonComplete,nextUsagePlan,applyPendingReviewPolicy,masteryWork,masteryChoiceQuestion,masteryChoiceValid} from './lib/daily-practice.js';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
-import {copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,SENTENCE_MASTERY_POLICY,sentenceMasteryDue,scheduleSentenceMastery,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
+import {copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,SENTENCE_MASTERY_POLICY,SENTENCE_MASTERY_SCHEDULE_REVISION,sentenceMasteryDue,sentenceMasterySchedule,scheduleSentenceMastery,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
 const SUPABASE_URL='https://qhqumfgbbsurgmlpyira.supabase.co';
 const SUPABASE_KEY='sb_publishable_c7R0cHF0-lY7D7MA9xJoog_x6BLpUMN';
 const AUTH_LOGIN_TIMEOUT_MS=12000;
@@ -1101,7 +1101,7 @@ function preparationSnapshot(profile){
  const c=state.users[profile];
  const budget=guidedStudyBudget(c);
  const words=Object.entries(c.words||{}).filter(([,s])=>s.seen>0||s.introducedAt).sort(([a],[b])=>a.localeCompare(b)).map(([w,s])=>[w,s.seen,s.correct,s.wrong,s.streak,s.supportLevel,s.nextReviewAt,s.lastFeedbackDate,(s.usedPassageKeys||[]).length,s.introducedAt||null]);
- return JSON.stringify([c.difficulty,c.levelTestCompleted,words,c.lastDate||null,Object.entries(c.unfinishedUsage||{}).sort(([a],[b])=>a.localeCompare(b)), 'round-25-errors-5-12.16.39',AUTHORED_REVISION+':'+REVIEW_POLICY+':'+COVERAGE_POLICY+':'+RETENTION_POLICY+':'+CORRECT_COOLDOWN_POLICY,GUIDED_LEARNING_POLICY,budget.textbookDue,budget.newCount,c.readingSeen?.at(-1)||null,SENTENCE_MASTERY_POLICY]);
+ return JSON.stringify([c.difficulty,c.levelTestCompleted,words,c.lastDate||null,Object.entries(c.unfinishedUsage||{}).sort(([a],[b])=>a.localeCompare(b)), 'round-25-errors-5-12.16.39',AUTHORED_REVISION+':'+REVIEW_POLICY+':'+COVERAGE_POLICY+':'+RETENTION_POLICY+':'+CORRECT_COOLDOWN_POLICY,GUIDED_LEARNING_POLICY,budget.textbookDue,budget.newCount,c.readingSeen?.at(-1)||null,SENTENCE_MASTERY_POLICY,SENTENCE_MASTERY_SCHEDULE_REVISION]);
 }
 function preparationKey(mode,profile=state.selected,account=authUser?.id){return 'vocab-prepared-'+account+'-'+profile+'-'+mode}
 function assignScenarios(plans){
@@ -1637,6 +1637,9 @@ function renderQuestion(savedHint=0){
  if($('finishEarly'))$('finishEarly').classList.toggle('hidden',session.results.length<1);
  $('counter').textContent=(session.roundNumber?session.roundNumber+'회차 · ':'')+(deliveredJob?'채점 결과 확인':(submittedQuestionCount(session.results)+1)+'번째 문제'); $('progressBar').style.width=Math.round((session.completionPolicy===DAILY_POLICY?sessionUsageCount(session)/Math.max(1,session.baseWords.length):current/session.target)*100)+'%';
  $('qTag').textContent=q.label; $('difficulty').textContent='출제 난이도 '+child().difficulty.toFixed(1)+' · 어휘 '+vocabularyBand(q.w)+'단계';
+ if(session.masteryPolicy&&session.preparation.plans[current]?.masteryRecheck){
+  $('qTag').textContent=sentenceMasterySchedule(child().words[q.w.w])?.stage==='month'?'한 달 뒤 문장 확인':'14일 뒤 문장 확인';
+ }
  $('qWord').textContent=q.showTarget?q.w.w:'';
  $('qWord').classList.toggle('hidden',!q.showTarget);
  $('qText').textContent=[q.type==='subjective_use'?sentenceSenseCue(q.w):'',q.q].filter(Boolean).join('\n');
@@ -1793,7 +1796,11 @@ function applyResult(q,result,feedback,normalized='',meta={}){
  $('feedback').innerHTML='<strong class="feedback-result">'+(copiedExample?'따라 쓰기 연습':full?'○ 잘했어요!':partial?(assistedCorrect?'○ 힌트로 맞혔어요':'△ 부분 이해'):'× 다시 살펴봐요')+'</strong><p class="feedback-word"><strong>'+escapeHtml(q.w.w)+'</strong> · '+escapeHtml(q.w.d)+'</p><section class="feedback-answer"><h3>'+answerLabel+'</h3><p>'+escapeHtml(answerText)+'</p></section><section class="feedback-explanation"><h3>해설</h3><p>'+escapeHtml(feedback||q.feedbackCorrect||q.w.d)+'</p></section>'+(notes?'<div class="feedback-details">'+notes+'</div>':'');
  if((session.sentenceCyclePolicy||session.masteryPolicy)&&sentenceUse&&(!full||!contextSuccess)){rec.explanationShown=true;$('feedback').innerHTML+='<section class="feedback-explanation"><h3>뜻을 익힌 뒤 다시 연습해요</h3><p>'+escapeHtml(q.w.d)+'</p>'+(q.w.example?'<p>'+escapeHtml(q.w.example)+'</p>':'')+'<p>객관식에서 뜻과 쓰임을 맞힌 뒤 새 문장을 만들어요.</p></section>';}
  if(session.masteryPolicy&&full&&contextSuccess&&sentenceUse&&st.sentenceMastery){
-  $('feedback').insertAdjacentHTML('beforeend','<p>'+escapeHtml(st.sentenceMastery.stage==='confirmed'?'14일 뒤 문장 확인을 통과했어요.':'어휘 학습 완료 · '+st.sentenceMastery.due+'에 문장으로 다시 확인해요.')+'</p>');
+  const review=st.sentenceMastery;
+  const scheduleMessage=review.stage==='confirmed'?'한 달 뒤 문장 확인을 통과했어요.':
+   review.stage==='month'?'14일 뒤 문장 확인 통과 · 한 달 뒤인 '+review.due+'에 다시 확인해요.':
+   '어휘 학습 완료 · '+review.due+'에 문장으로 다시 확인해요.';
+  $('feedback').insertAdjacentHTML('beforeend','<p>'+escapeHtml(scheduleMessage)+'</p>');
  }
  $('feedback').classList.remove('hidden');$('next').classList.remove('hidden');$('submit').classList.add('hidden');$('hint').classList.add('hidden');
  renderSinoMeaning('wordRootHint',null);renderSinoMeaning('wordRootFeedback',q.w.w,'feedback');
@@ -2576,7 +2583,7 @@ function chooseMasteryChoice(p,plan,learner){
 }
 function dueMasteryWords(learner,day){
  return WORDS.filter(w=>isLearningTarget(w)&&w.d?.trim()&&sentenceMasteryDue(learner.words[w.w],day))
-  .sort((a,b)=>learner.words[a.w].sentenceMastery.due.localeCompare(learner.words[b.w].sentenceMastery.due)||a.w.localeCompare(b.w));
+  .sort((a,b)=>sentenceMasterySchedule(learner.words[a.w]).due.localeCompare(sentenceMasterySchedule(learner.words[b.w]).due)||a.w.localeCompare(b.w));
 }
 function prepareMasteryRound(p,learner){
  if(p.plans.every(plan=>plan.masteryKind))return;

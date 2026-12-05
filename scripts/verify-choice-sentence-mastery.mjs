@@ -3,7 +3,7 @@ import {writeFileSync} from 'node:fs';
 import {AUTHORED_OWNER} from '../lib/authored-policy.js';
 import {authoredCurriculum} from '../api/authored-bank.js';
 import {prepare} from '../api/prepare-worker.js';
-import {SENTENCE_MASTERY_POLICY,dateAfter,learningDay,scheduleSentenceMastery,sentenceMasteryDue,studyBudget,vocabularyMasteryStatus} from '../lib/learning-model.js';
+import {SENTENCE_MASTERY_POLICY,dateAfter,learningDay,scheduleSentenceMastery,sentenceMasteryDue,sentenceMasterySchedule,studyBudget,vocabularyMasteryStatus} from '../lib/learning-model.js';
 import {masteryWork,masteryChoiceQuestion,masteryChoiceValid} from '../lib/daily-practice.js';
 import {ROUND_POLICY,ROUND_MIN_MS,roundState} from '../lib/study-rounds.js';
 
@@ -16,7 +16,7 @@ const learner={name:'테스트',difficulty:3,levelTestCompleted:true,words:{
  [first]:{...seen},[second]:{...seen},
  [due]:{...seen,sentenceMastery:{stage:'scheduled',day:prior,due:today,stamp:1}},
  [future]:{...seen,nextReviewAt:tomorrow,sentenceMastery:{stage:'scheduled',day:prior,due:tomorrow,stamp:1}},
- [confirmed]:{...seen,nextReviewAt:null,sentenceMastery:{stage:'confirmed',day:prior,due:null,stamp:1}}
+ [confirmed]:{...seen,nextReviewAt:null,sentenceMastery:{stage:'confirmed',day:prior,due:null,stamp:1,monthPassed:true}}
 },textbookReview:Object.fromEntries(Array.from({length:12},(_,i)=>[i,{word:'비례',nextReviewAt:today}]))};
 assert.equal(studyBudget(learner,today).due,3);
 const packet=await prepare({account:AUTHORED_OWNER,profile:'test',learner,curriculum},'test',undefined,
@@ -63,10 +63,31 @@ assert.equal(st.sentenceMastery.stage,'learning','objective success is preparati
 scheduleSentenceMastery(st,attempt(first,'subjective_use',1,4),false,dateAfter(today,14));
 assert.equal(st.nextReviewAt,dateAfter(today,28));
 scheduleSentenceMastery(st,attempt(first,'subjective_use',1,5),true,dateAfter(today,28));
+assert.equal(st.sentenceMastery.stage,'month');
+assert.ok(st.nextReviewAt>dateAfter(today,28));
+assert.equal(sentenceMasteryDue(st,dateAfter(st.nextReviewAt,-1)),false);
+assert.equal(sentenceMasteryDue(st,st.nextReviewAt),true);
+scheduleSentenceMastery(st,attempt(first,'subjective_use',1,6),true,st.nextReviewAt);
 assert.equal(st.sentenceMastery.stage,'confirmed');
+assert.equal(st.sentenceMastery.monthPassed,true);
+assert.equal(st.nextReviewAt,null);
 assert.equal(vocabularyMasteryStatus(first,{words:{[first]:st}}).status,'mastered');
 scheduleSentenceMastery(st,attempt(first,'subjective_use',0,4),true,dateAfter(today,28));
 assert.equal(st.sentenceMastery.stage,'confirmed','older grading cannot overwrite the pass');
 
+const example={sentenceMastery:{stage:'scheduled',day:'2027-01-17',due:'2027-01-31',stamp:1}};
+scheduleSentenceMastery(example,attempt(first,'subjective_use',1,2),true,'2027-01-31');
+assert.equal(example.nextReviewAt,'2027-02-28','a missing monthly day uses the last day of the month');
+const legacy={sentenceMastery:{stage:'confirmed',day:'2028-01-31',due:null,stamp:1}};
+assert.equal(sentenceMasterySchedule(legacy).due,'2028-02-29');
+assert.equal(sentenceMasteryDue(legacy,'2028-02-28'),false);
+assert.equal(sentenceMasteryDue(legacy,'2028-02-29'),true);
+scheduleSentenceMastery(legacy,attempt(first,'subjective_use',0,2),true,'2028-02-29');
+assert.equal(legacy.sentenceMastery.stage,'learning');
+scheduleSentenceMastery(legacy,attempt(first,'mc_usage',1,3),false,'2028-02-29');
+assert.equal(legacy.sentenceMastery.stage,'learning');
+scheduleSentenceMastery(legacy,attempt(first,'subjective_use',1,4),false,'2028-02-29');
+assert.equal(legacy.nextReviewAt,'2028-03-14');
+
 if(process.env.MASTERY_BROWSER_FIXTURE)writeFileSync(process.env.MASTERY_BROWSER_FIXTURE,JSON.stringify({packet,learner,first,second,due,future,confirmed,today}));
-console.log('Choice-to-sentence mastery verified: distinct objective retry, real bank packet, 14-day scheduling, missed review, successful recheck and carryover guards.');
+console.log('Choice-to-sentence mastery verified: objective retry, 14-day and calendar-month checks, month-end dates, legacy schedules and carryover guards.');
