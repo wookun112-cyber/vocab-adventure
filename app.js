@@ -1422,8 +1422,11 @@ function stopAtDailyLimit(){
  if(studyHistory.isStudyRound(session)){
   if(session.completed)return false;
   studyHistory.bindDailyStudyLimit(state.users[session.profile],session,Date.now());
-  const status=studyHistory.roundState(session,activeTime());
-  if(status.shouldEnd){completeStudyRound(status.reason);return true}
+  const elapsed=activeTime(),status=studyHistory.roundState(session,elapsed);
+  if(status.shouldEnd){
+   if(current>=session.target&&elapsed<studyHistory.ROUND_MAX_MS&&needsFinalSentence(session))return false;
+   completeStudyRound(status.reason);return true;
+  }
   if(status.pending&&activeTime()>=studyHistory.ROUND_MAX_MS&&current>=session.target&&
    !session.waitingForGradeResults&&$('reading')?.classList.contains('active')){
    finishStudyRoundBoundary();return true;
@@ -1449,7 +1452,9 @@ function renderStudyClock(){
   const remaining=studyHistory.ROUND_MIN_MS-elapsed;
   const elapsedLabel=studyHistory.formatStudyTime(Math.floor(elapsed/1000)*1000);
   const remainingLabel=studyHistory.formatStudyTime(Math.ceil(remaining/1000)*1000);
-  $('studyTime').textContent=session.roundNumber+'회차 · '+elapsedLabel+' · '+(remaining>0?'20분까지 '+remainingLabel:'기본 20분 완료 · 최대 25분')+(idle?' · 측정 일시정지':'');
+  const finalSentence=session.minimumReview&&session.minimumReviewProgress?.finalWord&&needsFinalSentence(session);
+  const timeLabel=remaining>0?'20분까지 '+remainingLabel:finalSentence?'20분 완료 · 문장을 저장하면 마쳐요':'기본 20분 완료 · 최대 25분';
+  $('studyTime').textContent=session.roundNumber+'회차 · '+elapsedLabel+' · '+timeLabel+(idle&&!(finalSentence&&remaining<=0)?' · 측정 일시정지':'');
   if($('reading')?.classList.contains('active'))$('readingTime').textContent=$('studyTime').textContent;
   if($('breakNotice')){$('breakNotice').textContent=studyHistory.isBreadthRound(session)?'미숙달 단어는 다음 회차에 다시 나와요. 20분 이후에는 최대 5분만 더 연습해요.':'같은 회차에서 남은 단어만 복습해요. 모두 해결하거나 25분이 되면 마쳐요.';$('breakNotice').classList.toggle('hidden',elapsed<MINIMUM_STUDY_MS)}return;
  }
@@ -2393,11 +2398,17 @@ function nextReadingPractice(){
  if(active.minimumReview){
   if(stopAtDailyLimit())return;
   const progress=active.minimumReviewProgress;
-  const wordCount=minimumReviewWords(active).length,nextIndex=progress.index+1;
-  if(nextIndex>=wordCount*2){
-   progress.writingFinished=true;
-   progress.index=wordCount;
-  }else progress.index=nextIndex;
+  if(progress.finalWord){
+   if(progress.submitted)return;
+   if(!progress.drafts[progress.finalWord.w]?.trim()){
+    $('readingFeedback').className='feedback';$('readingFeedback').textContent='어휘를 넣어 문장 하나를 써 보세요.';
+    $('readingReviewDraft').focus();return;
+   }
+   progress.submitted=true;
+   if(stopAtDailyLimit())return;
+  }else if(progress.revealed){
+   progress.question=null;progress.revealed=false;
+  }else progress.revealed=true;
   renderMinimumReview(active);window.scrollTo(0,0);return;
  }
  const saved=currentReadingPractice(active);if(!saved||saved.completed)return;
@@ -2556,37 +2567,61 @@ function continueGuidedReading(active){
  }
  show('reading');renderReadingPractice();return true;
 }
-const FINAL_SENTENCE_START_MS=studyHistory.ROUND_MIN_MS-3*60*1000;
+const FINAL_SENTENCE_START_MS=studyHistory.ROUND_MIN_MS-60*1000;
+const MINIMUM_REVIEW_POLICY='distinct-review-then-final-sentence';
 function minimumReviewWords(active){return active.baseWords.filter(w=>isLearningTarget(w)&&w.d?.trim())}
+function needsFinalSentence(active){
+ return !!(active.minimumReviewProgress&&!active.minimumReviewProgress.submitted&&minimumReviewWords(active).length);
+}
+function takeMinimumReviewWord(active,progress,targets){
+ const learner=state.users[active.profile],used=new Set(progress.reviewed);
+ const catalog=new Map([...WORDS,...targets].map(w=>[w.w,w]));
+ const seenDefinitions=new Set(progress.reviewed.map(word=>catalog.get(word)?.d?.trim()));
+ const assigned=new Set(targets.map(w=>w.w));
+ for(const word of [...catalog.values()].sort((a,b)=>Number(assigned.has(a.w))-Number(assigned.has(b.w)))){
+  const learned=learner.words[word.w],definition=word.d?.trim();
+  if(!definition||definition.includes(word.w)||used.has(word.w)||seenDefinitions.has(definition)||!isLearningTarget(word))continue;
+  if(!assigned.has(word.w)&&(!(learned?.seen>0||learned?.introducedAt)||!inTargetBand(word,learner.difficulty)))continue;
+  progress.reviewed.push(word.w);
+  return {w:word.w,d:definition};
+ }
+ return null;
+}
 function renderMinimumReview(active){
  active.minimumReview=true;
  if(!$('reading').classList.contains('active'))show('reading');
  if(active.completed||active.waitingForGradeResults)return;
- const words=minimumReviewWords(active),progress=active.minimumReviewProgress??={index:0};
- // Completed sentence drafts from either previous review order remain editable.
- progress.writingFinished??=words.length>0&&words.every(word=>progress.drafts?.[word.w]?.trim());
- const savedIndex=clamp(Math.floor(Number(progress.index)||0),0,Math.max(0,words.length*2-1));
- const revising=progress.writingFinished;
- const startWriting=words.length&&savedIndex<words.length&&(revising||activeTime(active)>=FINAL_SENTENCE_START_MS);
- const index=progress.index=startWriting?words.length+(revising?savedIndex:0):savedIndex;
- const reviewWord=words[index],writingWord=words[index-words.length];
- beginLearningWindow('review:'+active.lessonId+':'+index);
+ const words=minimumReviewWords(active),previous=active.minimumReviewProgress;
+ if(previous?.policy!==MINIMUM_REVIEW_POLICY){
+  active.minimumReviewProgress={policy:MINIMUM_REVIEW_POLICY,reviewed:[],drafts:{...previous?.drafts},draft:previous?.draft||''};
+ }
+ const progress=active.minimumReviewProgress;
+ if(!progress.finalWord){
+  if(activeTime(active)<FINAL_SENTENCE_START_MS)progress.question??=takeMinimumReviewWord(active,progress,words);
+  if(!progress.question||activeTime(active)>=FINAL_SENTENCE_START_MS){
+   const misses=guidedReviewMisses(active);
+   const word=words.find(w=>misses.has(w.w)&&!progress.drafts[w.w]?.trim())
+    ||words.find(w=>!progress.drafts[w.w]?.trim())||words[0];
+   if(word)progress.finalWord={w:word.w};
+  }
+ }
+ const writingWord=progress.finalWord,reviewWord=writingWord?null:progress.question;
+ const key=writingWord?'sentence:'+writingWord.w:reviewWord?'recall:'+reviewWord.w:'idle';
+ beginLearningWindow('review:'+active.lessonId+':'+key);
  if(active.completed||active.waitingForGradeResults)return;
- const exerciseNumber=reviewWord?index+1:index-words.length+1;
- const title=reviewWord?'뜻 보고 떠올리기':writingWord?'문장 만들기':'복습';
- $('readingCounter').textContent=active.roundNumber+'회차 · '+title+(words.length?' '+exerciseNumber+' / '+words.length:'');
- $('readingGuide').textContent=reviewWord?'뜻을 읽고 어휘 하나를 떠올린 뒤 확인하세요. 마지막에는 배운 어휘로 문장을 만들어요.':revising?'쓴 문장을 읽고, 단어의 뜻이 더 잘 드러나도록 다듬어 보세요.':'배운 어휘로 문장 하나를 만들어 마무리해요.';
- $('readingTopic').textContent=reviewWord?'오늘 배운 어휘':revising?'내 문장 점검':'마지막 학습';
- $('readingText').textContent='';
- $('readingPrompt').textContent=reviewWord?reviewWord.d:writingWord?(revising?'‘'+writingWord.w+'’':sentenceWritingTask(writingWord.w).prompt):'';
+ $('readingCounter').textContent=active.roundNumber+'회차 · '+(writingWord?'마지막 문장 만들기':'보충 복습');
+ $('readingGuide').textContent=writingWord?'배운 어휘 하나로 만든 문장을 저장하면 학습을 마칠 수 있어요.':reviewWord?'아래 뜻에 맞는 어휘를 떠올린 뒤 정답을 확인하세요. 마지막 문제는 문장 만들기예요.':'복습할 어휘를 확인 중이에요.';
+ $('readingTopic').textContent=writingWord?'마지막 문제':'뜻 보고 어휘 떠올리기';
+ $('readingText').textContent=reviewWord?.d||'';
+ $('readingPrompt').textContent=writingWord?sentenceWritingTask(writingWord.w).prompt:reviewWord?'이 뜻에 맞는 어휘는 무엇일까요?':'';
  $('readingWords').classList.add('hidden');
  $('readingWords').textContent='';
- $('readingFeedback').className='feedback hidden';
- $('readingNext').classList.toggle('hidden',!words.length);
+ const feedback=writingWord&&progress.submitted?'문장을 저장했어요. 읽고 다듬으며 실제 학습 20분을 채우면 마쳐요.':reviewWord&&progress.revealed?'정답은 ‘'+reviewWord.w+'’예요.':'';
+ $('readingFeedback').className=feedback?'feedback good':'feedback hidden';
+ $('readingFeedback').textContent=feedback;
  const next=$('readingNext');
- if(reviewWord)next.textContent=index+1<words.length?'다음 복습 단어':'문장 만들기 시작';
- else if(revising)next.textContent='다음 내 문장';
- else next.textContent=exerciseNumber<words.length?'다음 어휘':'내 문장 확인하기';
+ next.classList.toggle('hidden',(!writingWord&&!reviewWord)||!!progress.submitted);
+ next.textContent=writingWord?'문장 저장하고 마무리':progress.revealed?'다음 문제':'정답 보기';
  const draft=$('readingReviewDraft');
  if(draft){
   draft.classList.toggle('hidden',!writingWord);
@@ -2595,17 +2630,12 @@ function renderMinimumReview(active){
  }
  const previousDraft=$('readingPreviousReviewDraft');
  if(previousDraft){
-  const showPrevious=writingWord&&exerciseNumber===1&&progress.draft?.trim();
+  const showPrevious=writingWord&&progress.draft?.trim();
   previousDraft.classList.toggle('hidden',!showPrevious);
   if(!showPrevious)previousDraft.open=false;
   $('readingPreviousReviewText').textContent=showPrevious?progress.draft:'';
  }
- const options=$('readingOptions');options.replaceChildren();options.setAttribute?.('aria-label','복습 어휘');
- if(reviewWord){
-  const card=document.createElement('details'),summary=document.createElement('summary'),answer=document.createElement('p');
-  card.className='option';summary.textContent='단어 확인';answer.textContent=reviewWord.w;
-  card.append(summary,answer);options.appendChild(card);
- }
+ $('readingOptions').replaceChildren();
  checkpointSession();localSave();cloudSave();
 }
 function finishStudyRoundBoundary(){
@@ -2618,7 +2648,11 @@ function finishStudyRoundBoundary(){
  if(studyHistory.isBreadthRound(active)&&active.readingPractice&&!active.readingPractice.completed&&current>=active.target&&active.results.length>=active.preparation.baseCount&&activeTime(active)<studyHistory.ROUND_MAX_MS){
   show('reading');renderReadingPractice();return;
  }
- const status=studyHistory.roundState(active,activeTime(active));
+ const elapsed=activeTime(active),status=studyHistory.roundState(active,elapsed);
+ const finalSentence=status.shouldEnd?needsFinalSentence(active):active.minimumReviewProgress?.finalWord;
+ if(finalSentence&&current>=active.target&&elapsed<studyHistory.ROUND_MAX_MS){
+  renderMinimumReview(active);return;
+ }
  if(status.shouldEnd){completeStudyRound(status.reason);return}
  if(active.guidedPolicy===GUIDED_LEARNING_POLICY&&current>=active.target&&activeTime(active)<studyHistory.ROUND_MIN_MS){
   if(active.supplementalReadings?.at(-1)?.completed!==false&&appendGuidedMinimumPractice(active)){
@@ -2667,6 +2701,11 @@ function completeStudyRound(reason='completed'){
  if(activeTime(active)<studyHistory.ROUND_MIN_MS||studyHistory.unresolvedRoundGrades(active).size)return;
  if(renderedAnswerAt?.id===active.lessonId&&renderedAnswerAt.index===current&&active.queue[current]?.open&&String($('answer').value||'').trim()&&!active.results[current]){
   c.roundDrafts=c.roundDrafts||{};c.roundDrafts[active.lessonId]={word:active.queue[current].w.w,type:active.queue[current].type,answer:String($('answer').value),index:current,endedAt:Date.now()};
+ }
+ const sentences=active.minimumReviewProgress?.drafts,previousNote=active.minimumReviewProgress?.draft?.trim();
+ if((sentences&&Object.keys(sentences).length)||previousNote){
+  c.roundDrafts??={};
+  c.roundDrafts[active.lessonId]={...c.roundDrafts[active.lessonId],sentences,...(previousNote?{previousNote}:{})};
  }
  active.roundEndReason=reason;
  active.unfinishedWords=studyHistory.roundUnfinished(active).map(w=>w.w);
@@ -3180,7 +3219,7 @@ setInterval(()=>{if(!document.hidden&&session&&!session.completed&&['learn','int
 setInterval(()=>{
  if(document.hidden)return;
  if(session?.minimumReview&&$('reading').classList.contains('active')&&!stopAtDailyLimit()){
-  if(activeTime()>=FINAL_SENTENCE_START_MS&&session.minimumReviewProgress?.index<minimumReviewWords(session).length){
+  if(activeTime()>=FINAL_SENTENCE_START_MS&&!session.minimumReviewProgress?.finalWord&&minimumReviewWords(session).length){
    renderMinimumReview(session);window.scrollTo(0,0);
   }else renderStudyClock();
  }
