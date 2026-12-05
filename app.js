@@ -3,9 +3,9 @@ import {sentenceUseQuestionValid} from './lib/sentence-use-template.js';
 import {DELIVERY_POLICY,localPracticeQuestion} from './lib/local-delivery.js';
 import * as studyHistory from './lib/study-history.js';
 import {READING_EXPOSURE_POLICY,readingPassageById,prepareReadingExposure,prepareGuidedReading,chooseGuidedReading,chooseSupplementalReading,recordedExposure} from './lib/reading-exposure.js';
-import {DAILY_POLICY,MINIMUM_STUDY_POLICY,MINIMUM_STUDY_MS,minimumStudyReached,buildDailyPlan,usageCompleted,usageLessonComplete,nextUsagePlan,applyPendingReviewPolicy} from './lib/daily-practice.js';
+import {DAILY_POLICY,MINIMUM_STUDY_POLICY,MINIMUM_STUDY_MS,minimumStudyReached,buildDailyPlan,usageCompleted,usageLessonComplete,nextUsagePlan,applyPendingReviewPolicy,masteryWork,masteryChoiceQuestion,masteryChoiceValid} from './lib/daily-practice.js';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
-import {copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
+import {copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,SENTENCE_MASTERY_POLICY,sentenceMasteryDue,scheduleSentenceMastery,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
 const SUPABASE_URL='https://qhqumfgbbsurgmlpyira.supabase.co';
 const SUPABASE_KEY='sb_publishable_c7R0cHF0-lY7D7MA9xJoog_x6BLpUMN';
 const AUTH_LOGIN_TIMEOUT_MS=12000;
@@ -703,6 +703,7 @@ function checkpointSession(){
  state.users[active.profile].activeLesson={
   version:1,engine:active.engine||PREPARATION_ENGINE,id:active.lessonId,account:active.account,profile:active.profile,
   guidedPolicy:active.guidedPolicy||null,sentenceCyclePolicy:active.sentenceCyclePolicy||null,roundPolicy:active.roundPolicy||null,roundNumber:active.roundNumber||null,readingPractice:active.readingPractice||null,
+  ...(active.masteryPolicy?{masteryPolicy:active.masteryPolicy}:{}),
   ...(active.supplementalReadings?.length?{supplementalReadings:active.supplementalReadings}:{}),
   ...(active.minimumReviewProgress?{minimumReviewProgress:active.minimumReviewProgress}:{}),
   mode:active.mode,created:p.created,difficulty:active.difficulty,ability:active.ability,
@@ -825,6 +826,7 @@ let needsRecovery=saved.mode==='daily'&&Array.from({length:saved.baseCount||save
  session={guidedPolicy:saved.guidedPolicy||null,sentenceCyclePolicy:saved.sentenceCyclePolicy||null,roundPolicy:saved.roundPolicy,roundNumber:saved.roundNumber,readingPractice:saved.readingPractice||null,reviewPolicy:saved.reviewPolicy,deferredReview:saved.deferredReview,vocabularyPolicy:saved.vocabularyPolicy,deferredVocabulary:saved.deferredVocabulary,engine:saved.engine,model:saved.model,introAt:saved.introAt||0,introWords:eligibleIntro,introCursor:eligibleCursor,introDone:saved.introDone!==false||eligibleCursor>=eligibleIntro.length,activeMs:saved.activeMs||0,clockStarted:null,mode:saved.mode,queue:p.queue,preparation:p,results:saved.results.slice(),target:saved.target,max:saved.mode==='level'?(saved.max||30):null,completionPolicy:saved.mode==='level'?null:(saved.completionPolicy||null),difficulty:saved.difficulty,ability:saved.ability,intros:[],newWords:saved.newWords,baseWords:saved.baseWords,validated:true,loadingQuestions:null,profile,account,lessonId:saved.id};
  Object.defineProperty(session,'pendingPlans',{get:()=>p.plans.slice(p.queue.length)});
  session.supplementalReadings=saved.supplementalReadings||[];
+ session.masteryPolicy=saved.masteryPolicy||null;
  session.minimumReviewProgress=saved.minimumReviewProgress?{...saved.minimumReviewProgress}:null;
  session.gradingQueue=(saved.gradingQueue||[]).map(j=>({...j,
   ...(j.status==='sending'||j.status==='needs_review'&&studyHistory.isStudyRound(saved)?{status:'pending',nextRetryAt:0}:{})}));
@@ -1099,7 +1101,7 @@ function preparationSnapshot(profile){
  const c=state.users[profile];
  const budget=guidedStudyBudget(c);
  const words=Object.entries(c.words||{}).filter(([,s])=>s.seen>0||s.introducedAt).sort(([a],[b])=>a.localeCompare(b)).map(([w,s])=>[w,s.seen,s.correct,s.wrong,s.streak,s.supportLevel,s.nextReviewAt,s.lastFeedbackDate,(s.usedPassageKeys||[]).length,s.introducedAt||null]);
- return JSON.stringify([c.difficulty,c.levelTestCompleted,words,c.lastDate||null,Object.entries(c.unfinishedUsage||{}).sort(([a],[b])=>a.localeCompare(b)), 'round-25-errors-5-12.16.39',AUTHORED_REVISION+':'+REVIEW_POLICY+':'+COVERAGE_POLICY+':'+RETENTION_POLICY+':'+CORRECT_COOLDOWN_POLICY,GUIDED_LEARNING_POLICY,budget.textbookDue,budget.newCount,c.readingSeen?.at(-1)||null]);
+ return JSON.stringify([c.difficulty,c.levelTestCompleted,words,c.lastDate||null,Object.entries(c.unfinishedUsage||{}).sort(([a],[b])=>a.localeCompare(b)), 'round-25-errors-5-12.16.39',AUTHORED_REVISION+':'+REVIEW_POLICY+':'+COVERAGE_POLICY+':'+RETENTION_POLICY+':'+CORRECT_COOLDOWN_POLICY,GUIDED_LEARNING_POLICY,budget.textbookDue,budget.newCount,c.readingSeen?.at(-1)||null,SENTENCE_MASTERY_POLICY]);
 }
 function preparationKey(mode,profile=state.selected,account=authUser?.id){return 'vocab-prepared-'+account+'-'+profile+'-'+mode}
 function assignScenarios(plans){
@@ -1110,7 +1112,7 @@ function assignScenarios(plans){
  }
  return plans;
 }
-function validPreparedQuestion(q,plan,historical=false){return q?.w?.w===plan?.w?.w&&q.type===plan.type&&(!plan.needsCard||!!q.learningCard?.example)&&(authoredQuestionValid(q,authUser?.id)||sentenceUseQuestionValid(q,plan,historical)||(q.validation?.deterministic===true&&q.validation?.aiVerified===true&&q.validation?.checks?.coherentSituation===true))}
+function validPreparedQuestion(q,plan,historical=false){return q?.w?.w===plan?.w?.w&&q.type===plan.type&&(!plan.needsCard||!!q.learningCard?.example)&&(authoredQuestionValid(q,authUser?.id)||sentenceUseQuestionValid(q,plan,historical)||(plan.masteryKind&&masteryChoiceValid(q,plan))||(q.validation?.deterministic===true&&q.validation?.aiVerified===true&&q.validation?.checks?.coherentSituation===true))}
 function questionPassageKeys(q){return passageKeys(q.ctx,(q.opts||[]).map(o=>o.t))}
 function savePreparation(p){
  if(p.adopted||p.cancelled)return;
@@ -1315,7 +1317,17 @@ async function getPreparation(mode='daily',retry=false){
      }
      if(authUser?.id!==account||state.selected!==profile)throw new Error('학습 프로필이 변경되었습니다.');
      const latestBlocked=serverPreparationError(remote);if(latestBlocked)throw latestBlocked;
-     if(remote?.payload?.budget?.waitingForReviews)throw Object.assign(new Error(remote.payload.guidedPolicy===GUIDED_LEARNING_POLICY?'오늘은 새 어휘와 일반 복습이 남아 있지 않아요.':'현재 수준에 맞는 복습 후보가 아직 없어요. 학습 기록은 보관되어 있습니다.'),{noReviewCandidates:true});
+     if(remote?.payload?.budget?.waitingForReviews){
+       const data=remote.payload;
+       const due=data.masteryPolicy&&data.snapshot===snapshot?dueMasteryWords(state.users[profile],today()).slice(0,10):[];
+       if(due.length){
+        const plans=due.map((word,i)=>masteryPlan(word,i,'sentence',{masteryDeferred:true}));
+        const ready=plans.map((plan,i)=>[i,localPracticeQuestion(plan,state.users[profile])]);
+        const p=createPreparation({...data,key,preparedIdentity:remote.id,plans,baseWords:due,baseCount:plans.length,target:plans.length},ready);
+        preparations.set(key,p);return p;
+       }
+       throw Object.assign(new Error(data.guidedPolicy===GUIDED_LEARNING_POLICY?'오늘은 새 어휘와 일반 복습이 남아 있지 않아요.':'현재 수준에 맞는 복습 후보가 아직 없어요. 학습 기록은 보관되어 있습니다.'),{noReviewCandidates:true});
+     }
      if(remote?.status==='failed')throw Object.assign(new Error('문제 묶음을 저장하지 못했어요. 기존 학습 기록은 보관되어 있습니다. 시작 버튼으로 다시 시도해 주세요.'),{code:'preparation_failed'});
      if(remote?.payload?.roundPolicy===studyHistory.ROUND_POLICY&&remote?.payload?.coveragePolicy===COVERAGE_POLICY&&remote?.payload?.reviewPolicy===REVIEW_POLICY&&remote?.payload?.snapshot===snapshot&&remote.payload.engine===PREPARATION_ENGINE&&remote.payload.selectionPolicy===SELECTION_POLICY&&remote.payload.questionPolicy===QUESTION_POLICY&&remote.payload.completionPolicy===DAILY_POLICY&&remote.payload.plans?.length>0&&remote.payload.plans.every(p=>isLearningTarget(p.w?.w,p.w?.cat,p.w?.band)&&(p.review||isCoveragePlan(p)||inTargetBand(p.w,child().difficulty)))&&remote.status!=='failed'){
        const data=remote.payload;
@@ -1554,6 +1566,7 @@ async function buildSession(mode='daily'){
      return prepared;
    })(),QUESTION_WAIT_MS,Object.assign(new Error('맞춤 문제를 서버에서 준비 중이에요. 준비가 끝나면 시작 버튼이 바뀌어요.'),{preparationPending:true}));
    if(state.selected!==profile||authUser?.id!==account)return;
+   if(p.masteryPolicy)prepareMasteryRound(p,state.users[profile]);
    if(p.serverId){
      const {data,error}=await withDeadline(sb.rpc('consume_prepared_lesson',{p_profile:profile,p_id:p.serverId}),10000,'학습 시작 확인이 지연됐어요. 기록은 유지됩니다. 다시 눌러 주세요.');
      if(error||!data){p.cancel();preparations.delete(p.key);localStorage.removeItem(p.key);throw new Error('이 학습은 이미 시작되었거나 기록이 바뀌었어요. 시작 버튼을 다시 눌러 주세요.')}
@@ -1563,6 +1576,14 @@ async function buildSession(mode='daily'){
    try{localStorage.removeItem(p.key)}catch{}
    session={guidedPolicy:mode==='level'?null:p.guidedPolicy,sentenceCyclePolicy:mode==='level'?null:p.sentenceCyclePolicy,roundPolicy:mode==='level'?null:p.roundPolicy,readingPractice:p.guidedPolicy===GUIDED_LEARNING_POLICY?prepareGuidedReading(p.guidedReading):mode==='level'||p.roundPolicy!=='round-adaptive-breadth-25-5-20261019'||typeof prepareReadingExposure!=='function'?null:prepareReadingExposure(p.newWords,(p.baseWords||[]).filter(w=>!p.newWords.includes(w.w)),p.serverId||profile+'|'+p.created),reviewPolicy:p.reviewPolicy||null,deferredReview:null,engine:p.engine||PREPARATION_ENGINE,model:p.model,introAt:p.introAt||0,introWords:p.model===LEARNING_MODEL?(p.newWords||[]).filter(w=>p.plans.some(plan=>plan.w.w===w&&plan.needsCard)):[],introCursor:0,introDone:!p.plans.some(plan=>plan.needsCard)||p.model!==LEARNING_MODEL,activeMs:0,clockStarted:null,mode,queue:p.queue,preparation:p,results:[],target:p.plans.length,max:mode==='level'?30:null,completionPolicy:mode==='level'?null:(p.completionPolicy||null),difficulty:p.difficulty,ability:clamp(p.difficulty||3,1,9),intros:[],newWords:p.newWords,baseWords:p.baseWords,validated:true,loadingQuestions:null,profile,account,lessonId:p.serverId||('lesson-'+Date.now()+'-'+Math.random().toString(36).slice(2))};
    Object.defineProperty(session,'pendingPlans',{get:()=>p.plans.slice(p.queue.length)});
+   session.masteryPolicy=p.masteryPolicy||null;
+   if(p.preparedIdentity)session.lessonId=p.preparedIdentity;
+   if(session.masteryPolicy&&session.readingPractice){
+    const passage=session.readingPractice.passage;
+    const choiceTargets=new Set(p.plans.filter(plan=>!plan.masteryDeferred).map(plan=>plan.w.w));
+    const tasks=passage.tasks.filter(task=>choiceTargets.has(task.word));
+    session.readingPractice=tasks.length?prepareGuidedReading({...passage,tasks}):null;
+   }
    session.studyTopups=p.studyTopups||null;session.timeAddedWords=[];
    studyHistory.organizeStudyRounds(child(),studyHistory.historyFor(child()),session);
    session.adaptivePool=p.adaptivePool||null;initRealtimeLevel(child(),session);
@@ -1584,11 +1605,17 @@ function renderQuestion(savedHint=0){
  $('holdPendingGrades')?.classList.add('hidden');
  let skipped=0;
  while(current<session.queue.length&&current<session.target){
+  const masteryPlan=session.masteryPolicy&&session.preparation.plans[current];
+  if(masteryPlan?.masteryDeferred){
+   session.results.push({word:masteryPlan.w.w,type:masteryPlan.type,result:'예정 문장 확인',excludedFromVocabulary:true,exclusionReason:'scheduled_sentence'});
+   current++;skipped++;continue;
+  }
   const pending=session.queue[current],gradeDelivery=!!session.preparation.plans[current]?.deferredGradeId,staleGradeDelivery=gradeDelivery&&(session.gradingQueue||[]).some(j=>j.id===session.preparation.plans[current].deferredGradeId&&j.status==='applied'),pendingGrade=!gradeDelivery&&!(session.preparation.plans[current]?.gradingBridge&&pending.type?.startsWith('mc_'))&&(session.gradingQueue||[]).some(j=>j.word===pending.w.w&&['pending','ready','sending'].includes(j.status)),pinned=session.deferredReview?.preservedCurrent?.index===current&&session.deferredReview.preservedCurrent.word===pending.w.w&&session.results.length===current;
   const minimumPractice=session.preparation.plans[current]?.minimumPractice;
   const repeatedPractice=minimumPractice&&session.queue.slice(0,current).some((q,i)=>
    !session.results[i]?.excludedFromVocabulary&&(practiceContent(q)===practiceContent(pending)||session.preparation.plans[i]?.minimumPractice&&q.w.w===pending.w.w));
   if(minimumPractice&&!repeatedPractice&&isLearningTarget(pending.w)&&pending.validation?.checks?.vocabularyFocus!==false)break;
+  if(masteryPlan?.masteryExtra&&isLearningTarget(pending.w))break;
   if(!repeatedPractice&&!staleGradeDelivery&&!pendingGrade&&(!studyHistory.isBreadthRound(session)||!wordOnCooldown(child(),pending.w.w)||gradeDelivery)&&isLearningTarget(pending.w.w,pending.w.cat,pending.w.band)&&pending.validation?.checks?.vocabularyFocus!==false&&(gradeDelivery||session.mode==='level'||pending.review||session.preparation.plans[current]?.realtimeLevelPolicy===REALTIME_LEVEL_POLICY||isCoveragePlan(session.preparation.plans[current])||inTargetBand(pending.w,session.difficulty||child().difficulty))&&!(session.completionPolicy===DAILY_POLICY&&(studyHistory.isStudyRound(session)?!studyHistory.roundUnfinished(session).some(w=>w.w===pending.w.w):usageCompleted(session.results).has(pending.w.w))&&(!pinned||session.sentenceCyclePolicy)&&!gradeDelivery&&(!session.preparation.plans[current]?.roundReinforcement||studyHistory.isBreadthRound(session))))break;
   // Keep the original cursor and answered records. Excluded questions get a
   // checkpoint entry, never a wrong answer, word statistic or reward.
@@ -1603,7 +1630,7 @@ function renderQuestion(savedHint=0){
  const q=presentWrittenQuestion({...session.queue[current],w:calibratedWord(session.queue[current].w)});rememberQuestion(q); selectedOption=null; answerSource='typed';hintLevel=clamp(savedHint,0,(q.hints||[]).length);
  beginLearningWindow('question:'+session.lessonId+':'+current+':'+q.w.w);
  $('learnType').textContent=session.preparation.plans[current]?.minimumPractice?'보충 복습':STAGE_LABELS[q.stage]||(session.mode==='level'?'시작 수준 확인':session.mode==='review'?'집중 복습':'오늘의 학습');
- if($('learningPath'))$('learningPath').textContent=session.guidedPolicy===GUIDED_LEARNING_POLICY?'예정 복습 → 새 어휘 뜻과 쓰임 → 내 문장 → 연결 독해':studyHistory.isBreadthRound(session)&&!session.sentenceCyclePolicy
+ if($('learningPath'))$('learningPath').textContent=session.masteryPolicy?'객관식으로 다지기 → 마지막 문장 만들기':session.guidedPolicy===GUIDED_LEARNING_POLICY?'예정 복습 → 새 어휘 뜻과 쓰임 → 내 문장 → 연결 독해':studyHistory.isBreadthRound(session)&&!session.sentenceCyclePolicy
  ?'핵심 어휘 의미 확인 '+sessionUsageCount(session)+'/'+session.baseWords.length+'개 · 어휘 확장 독해 2문제 · 미숙달 어휘는 자동 복습'
  :session.completionPolicy===DAILY_POLICY?'문장 사용 확인 '+sessionUsageCount(session)+'/'+session.baseWords.length+'개 · 모두 확인할 때까지 연습'+submissionProgress(session):'';
  renderStudyClock();
@@ -1703,6 +1730,7 @@ function applyResult(q,result,feedback,normalized='',meta={}){
  if(q.w.pair&&credit<.5&&!st.confusions.includes(q.w.pair))st.confusions.push(q.w.pair);
  const rec={rawAnswer:meta.rawAnswer??normalized,inputAtReveal:meta.inputAtReveal||'',submissionAction:meta.submissionAction||(meta.gradingJobId?'graded':'direct'),feedback:String(feedback||'').slice(0,800),copiedExample,gradingJobId:meta.gradingJobId||null,word:q.w.w,result,credit,type:q.type,band:q.w.band||3,contextSuccess,targetRecall,independent,practiceOnly,hintUsed,revealed,meaningUnknown:meta.meaningUnknown===true,signature:q.signature||'',remedial:!!q.remedial,answeredAt,studyDate:answerDay};
  if(minimumPractice)rec.minimumPractice=true;
+ if(session.masteryPolicy&&assessmentPlan?.masteryKind)rec.masteryKind=assessmentPlan.masteryKind;
  // Due reviewed words count toward the assessment on their first unassisted
  // attempt, without being reintroduced or earning premature spaced mastery.
  const firstToday=!delayed&&!newer&&priorFeedbackDate!==answerDay&&!session.results.some(r=>r.word===q.w.w&&!r.excludedFromVocabulary);
@@ -1711,7 +1739,8 @@ function applyResult(q,result,feedback,normalized='',meta={}){
  rec.assessmentEligible=rec.levelEligible&&!hintUsed&&(!revealed||rec.meaningUnknown&&credit===0);
  rec.assessedUpper=rec.assessmentEligible&&vocabularyBand(q.w)>=Math.floor(stableBaselineLevel(child()))+1;
  if((session.preparation?.plans[current]?.realtimeProbe||session.sentenceCyclePolicy&&session.preparation?.plans[current]?.firstLearning)&&!st.introducedAt)st.introducedAt=answerDay;
- if(!minimumPractice&&session.model===LEARNING_MODEL){const exposureAfter=st.lastFeedbackDate;st.lastExposureAt=priorExposure;const evidence=recordLearningEvidence(child(),st,q,rec,answerDay);st.lastFeedbackDate=exposureAfter;researchSchedule(st,evidence,rec,answerDay);rec.evidence=evidence}
+ if(!minimumPractice&&session.model===LEARNING_MODEL){const exposureAfter=st.lastFeedbackDate;st.lastExposureAt=priorExposure;const evidence=recordLearningEvidence(child(),st,q,rec,answerDay);st.lastFeedbackDate=exposureAfter;if(!session.masteryPolicy||!st.sentenceMastery)researchSchedule(st,evidence,rec,answerDay);rec.evidence=evidence}
+ if(session.masteryPolicy&&assessmentPlan?.masteryKind==='sentence')scheduleSentenceMastery(st,rec,assessmentPlan.masteryRecheck===true,answerDay);
  if(session.guidedPolicy===GUIDED_LEARNING_POLICY)st.guidedRecall=true;
  else applyCorrectCooldown(st,rec,answerDay);
  if(protectedProgress)Object.assign(st,protectedProgress);
@@ -1762,7 +1791,10 @@ function applyResult(q,result,feedback,normalized='',meta={}){
  const answerText=sentenceUse?(example||q.w.d):(correctOption?.t||q.answerForm||q.w.w);
  const notes=(levelCheck?.change?'<small>출제 난이도 '+levelCheck.from.toFixed(1)+' → '+levelCheck.to.toFixed(1)+' · '+escapeHtml(levelCheck.reason)+'</small>':'')+(rec.stars?'<small class="earned-stars">✦ 별조각 +'+rec.stars+' · 캐릭터 꾸미기에 쓸 수 있어요.</small>':'')+(full&&contextSuccess&&!targetRecall&&!q.showTarget?'<small>문맥에 맞는 답이에요. 목표 단어를 떠올렸는지는 따로 기록해요.</small>':'')+(practiceOnly&&full?'<small>이번 정답은 연습 기록이에요. 숙달은 다른 날 새 문맥에서 다시 확인해요.</small>':'')+(normalized&&normalized!==$('answer').value?'<small>제가 이해한 답: '+escapeHtml(normalized)+'</small>':'');
  $('feedback').innerHTML='<strong class="feedback-result">'+(copiedExample?'따라 쓰기 연습':full?'○ 잘했어요!':partial?(assistedCorrect?'○ 힌트로 맞혔어요':'△ 부분 이해'):'× 다시 살펴봐요')+'</strong><p class="feedback-word"><strong>'+escapeHtml(q.w.w)+'</strong> · '+escapeHtml(q.w.d)+'</p><section class="feedback-answer"><h3>'+answerLabel+'</h3><p>'+escapeHtml(answerText)+'</p></section><section class="feedback-explanation"><h3>해설</h3><p>'+escapeHtml(feedback||q.feedbackCorrect||q.w.d)+'</p></section>'+(notes?'<div class="feedback-details">'+notes+'</div>':'');
- if(session.sentenceCyclePolicy&&sentenceUse&&(!full||!contextSuccess)){rec.explanationShown=true;$('feedback').innerHTML+='<section class="feedback-explanation"><h3>뜻을 익힌 뒤 다시 연습해요</h3><p>'+escapeHtml(q.w.d)+'</p>'+(q.w.example?'<p>'+escapeHtml(q.w.example)+'</p>':'')+'<p>다음 연습에서는 객관식으로 뜻을 확인한 뒤 내 문장을 다시 만듭니다.</p></section>';}
+ if((session.sentenceCyclePolicy||session.masteryPolicy)&&sentenceUse&&(!full||!contextSuccess)){rec.explanationShown=true;$('feedback').innerHTML+='<section class="feedback-explanation"><h3>뜻을 익힌 뒤 다시 연습해요</h3><p>'+escapeHtml(q.w.d)+'</p>'+(q.w.example?'<p>'+escapeHtml(q.w.example)+'</p>':'')+'<p>객관식에서 뜻과 쓰임을 맞힌 뒤 새 문장을 만들어요.</p></section>';}
+ if(session.masteryPolicy&&full&&contextSuccess&&sentenceUse&&st.sentenceMastery){
+  $('feedback').insertAdjacentHTML('beforeend','<p>'+escapeHtml(st.sentenceMastery.stage==='confirmed'?'14일 뒤 문장 확인을 통과했어요.':'어휘 학습 완료 · '+st.sentenceMastery.due+'에 문장으로 다시 확인해요.')+'</p>');
+ }
  $('feedback').classList.remove('hidden');$('next').classList.remove('hidden');$('submit').classList.add('hidden');$('hint').classList.add('hidden');
  renderSinoMeaning('wordRootHint',null);renderSinoMeaning('wordRootFeedback',q.w.w,'feedback');
  checkpointSession();localSave();cloudSave();
@@ -2526,6 +2558,114 @@ function practiceContent(q){
  const text=s=>String(s||'').normalize('NFKC').replace(/\s+/g,' ').trim();
  return JSON.stringify([text(q.q),text(q.ctx),(q.opts||[]).map(o=>text(o.t)).sort()]);
 }
+function masteryPlan(word,index,kind,extra={}){
+ const writing=kind==='sentence';
+ return {id:String(index),w:word,type:writing?'subjective_use':'mc_usage',stage:writing?'use':'bridge',
+  taskDemand:'standard',needsCard:false,firstLearning:false,review:true,practiceOnly:false,levelEligible:false,
+  answerSlot:index%5,masteryKind:kind,...extra};
+}
+function chooseMasteryChoice(p,plan,learner){
+ const ready=[...p.ready.values()];
+ for(const type of ['mc_usage','mc_context']){
+  const trial={...plan,type};
+  const question=localPracticeQuestion(trial,{...learner,difficulty:p.difficulty||learner.difficulty},p.practicePool||[],ready,p.account);
+  if(question&&!ready.some(q=>practiceContent(q)===practiceContent(question)))return {plan:trial,question};
+ }
+ const question=masteryChoiceQuestion(plan,WORDS,ready);
+ return question?{plan,question}:null;
+}
+function dueMasteryWords(learner,day){
+ return WORDS.filter(w=>isLearningTarget(w)&&w.d?.trim()&&sentenceMasteryDue(learner.words[w.w],day))
+  .sort((a,b)=>learner.words[a.w].sentenceMastery.due.localeCompare(learner.words[b.w].sentenceMastery.due)||a.w.localeCompare(b.w));
+}
+function prepareMasteryRound(p,learner){
+ if(p.plans.every(plan=>plan.masteryKind))return;
+ const day=today(),assigned=new Set(p.plans.map(plan=>plan.w.w));
+ const due=dueMasteryWords(learner,day).filter(w=>!assigned.has(w.w));
+ const plans=p.plans.slice(),ready=new Map(p.ready),source={...p,ready};
+ const replacements=new Map(),additions=[];
+ for(const [i,original] of p.plans.entries()){
+  const oldQuestion=ready.get(i);
+  if(original.review&&sentenceMasteryDue(learner.words[original.w.w],day)){
+   plans[i]={...original,masteryKind:'sentence',masteryDeferred:true};continue;
+  }
+  const word=original.review&&due[0]&&!original.carryoverPolicy&&!original.coveragePolicy?due.shift():null;
+  if(word){
+   const plan=masteryPlan(word,i,'sentence',{masteryDeferred:true});
+   const question=localPracticeQuestion(plan,learner);
+   plans[i]=plan;ready.set(i,question);replacements.set(original.w.w,word);
+   continue;
+  }
+  if(oldQuestion?.opts?.length&&!oldQuestion.open){
+   plans[i]={...original,masteryKind:'choice'};continue;
+  }
+  const candidate=chooseMasteryChoice(source,{...original,type:'mc_usage',needsCard:false,masteryKind:'choice',answerSlot:i%5},learner);
+  if(!candidate)throw new Error('이 어휘의 객관식 문제를 준비하고 있어요.');
+  plans[i]=candidate.plan;ready.set(i,candidate.question);
+ }
+ for(const word of due.slice(0,Math.max(0,10-plans.filter(plan=>plan.review).length))){
+  const plan=masteryPlan(word,plans.length+additions.length,'sentence',{masteryDeferred:true});
+  ready.set(Number(plan.id),localPracticeQuestion(plan,learner));additions.push(plan);
+ }
+ p.plans=plans;p.ready=ready;p.append(additions);
+ p.baseWords=[...p.baseWords.map(w=>replacements.get(w.w)||w),...additions.map(plan=>plan.w)];
+ p.queue.length=0;
+ p.notify();
+}
+function appendMasteryStep(active,elapsed){
+ const p=active.preparation,c=state.users[active.profile],work=masteryWork(active);
+ const catalog=new Map([...WORDS,...active.baseWords].map(w=>[w.w,w]));
+ const add=({plan,question})=>{
+  p.append([plan]);p.ready.set(Number(plan.id),question);active.target=p.plans.length;p.notify();
+ };
+ if(work.choice.length){
+  for(const name of work.choice){
+   const word=catalog.get(name);if(!word)continue;
+   const plan=masteryPlan(word,p.plans.length,'choice',{remedial:true,masteryExtra:!active.baseWords.some(w=>w.w===name)});
+   const candidate=chooseMasteryChoice(p,plan,c);
+   if(candidate){add(candidate);return true}
+  }
+  return false;
+ }
+ const writingStarted=p.plans.some(plan=>plan.masteryKind==='sentence'&&!plan.masteryDeferred);
+ if(!writingStarted&&elapsed<14*60*1000&&work.writing.length){
+  const used=new Set(p.plans.map(plan=>plan.w.w));
+  for(const word of WORDS){
+   const st=c.words[word.w];
+   if(used.has(word.w)||!isLearningTarget(word)||!inTargetBand(word,c.difficulty)||!(st?.seen||st?.introducedAt)||st.sentenceMastery&&st.sentenceMastery.stage!=='learning')continue;
+   const plan=masteryPlan(word,p.plans.length,'choice',{masteryExtra:true,practiceOnly:true});
+   const candidate=chooseMasteryChoice(p,plan,c);
+   if(candidate){add(candidate);return true}
+  }
+  const attempts=new Map();
+  for(const plan of p.plans)if(plan.masteryKind==='choice')attempts.set(plan.w.w,(attempts.get(plan.w.w)||0)+1);
+  const prepared=work.writing.filter(item=>!item.recheck).sort((a,b)=>(attempts.get(a.word.w)||0)-(attempts.get(b.word.w)||0));
+  for(const {word} of prepared){
+   const plan=masteryPlan(word,p.plans.length,'choice',{practiceOnly:true});
+   const candidate=chooseMasteryChoice(p,plan,c);
+   if(candidate){add(candidate);return true}
+  }
+ }
+ const target=work.writing.find(item=>item.recheck)||work.writing[0];
+ if(!target)return false;
+ const plan=masteryPlan(target.word,p.plans.length,'sentence',{masteryRecheck:target.recheck});
+ const question=localPracticeQuestion(plan,c);
+ if(!question)return false;
+ add({plan,question});return true;
+}
+function renderMasterySummary(active){
+ active.masterySummary=true;
+ show('reading');if(active.completed)return;
+ beginLearningWindow('review:'+active.lessonId+':sentence-summary');
+ if(active.completed)return;
+ $('readingCounter').textContent=active.roundNumber+'회차 · 문장 만들기 확인';
+ $('readingGuide').textContent='통과한 문장을 다시 읽으며 실제 학습 20분을 채우면 마쳐요.';
+ $('readingTopic').textContent='내가 만든 문장';
+ $('readingText').textContent=active.results.filter(r=>r.masteryKind==='sentence'&&r.credit>=1&&r.contextSuccess&&!r.revealed&&!r.hintUsed&&!r.copiedExample).map(r=>r.rawAnswer).filter(Boolean).join('\n');
+ for(const id of ['readingWords','readingPrompt','readingReviewDraft','readingPreviousReviewDraft','readingFeedback','readingNext'])$(id).classList.add('hidden');
+ $('readingOptions').replaceChildren();
+ checkpointSession();localSave();cloudSave();
+}
 function guidedReviewMisses(active){
  const latest=new Map(active.results.filter(r=>!r.minimumPractice&&!r.excludedFromVocabulary&&Number.isFinite(r.credit)).map(r=>[r.word,r]));
  return new Map([...latest].filter(([,r])=>r.credit<1||r.hintUsed||r.revealed||r.copiedExample));
@@ -2642,19 +2782,24 @@ function finishStudyRoundBoundary(){
  const active=session;if(!active||active.completed)return;
  pauseLearningClock();
  active.minimumReview=false;
- if(active.guidedPolicy===GUIDED_LEARNING_POLICY&&current>=active.target&&activeTime(active)<studyHistory.ROUND_MAX_MS&&appendGuidedWriting(active)){
+ active.masterySummary=false;
+ if(!active.masteryPolicy&&active.guidedPolicy===GUIDED_LEARNING_POLICY&&current>=active.target&&activeTime(active)<studyHistory.ROUND_MAX_MS&&appendGuidedWriting(active)){
   show('learn');renderQuestion();return;
  }
  if(studyHistory.isBreadthRound(active)&&active.readingPractice&&!active.readingPractice.completed&&current>=active.target&&active.results.length>=active.preparation.baseCount&&activeTime(active)<studyHistory.ROUND_MAX_MS){
   show('reading');renderReadingPractice();return;
  }
  const elapsed=activeTime(active),status=studyHistory.roundState(active,elapsed);
+ if(active.masteryPolicy&&current>=active.target&&!status.pending&&!status.shouldEnd){
+  if(appendMasteryStep(active,elapsed)){show('learn');renderQuestion();return}
+  if(status.complete){renderMasterySummary(active);return}
+ }
  const finalSentence=status.shouldEnd?needsFinalSentence(active):active.minimumReviewProgress?.finalWord;
  if(finalSentence&&current>=active.target&&elapsed<studyHistory.ROUND_MAX_MS){
   renderMinimumReview(active);return;
  }
  if(status.shouldEnd){completeStudyRound(status.reason);return}
- if(active.guidedPolicy===GUIDED_LEARNING_POLICY&&current>=active.target&&activeTime(active)<studyHistory.ROUND_MIN_MS){
+ if(!active.masteryPolicy&&active.guidedPolicy===GUIDED_LEARNING_POLICY&&current>=active.target&&activeTime(active)<studyHistory.ROUND_MIN_MS){
   if(active.supplementalReadings?.at(-1)?.completed!==false&&appendGuidedMinimumPractice(active)){
    show('learn');renderQuestion();return;
   }
@@ -3223,6 +3368,7 @@ setInterval(()=>{
    renderMinimumReview(session);window.scrollTo(0,0);
   }else renderStudyClock();
  }
+ if(session?.masterySummary&&$('reading').classList.contains('active')&&!stopAtDailyLimit())renderStudyClock();
  // Repaint recovery eligibility even when the grade poll is blocked or paused.
  if(session?.waitingForGradeResults)renderGradingProgress(session);
  processGradingQueue(session);

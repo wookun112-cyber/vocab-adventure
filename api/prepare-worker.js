@@ -1,5 +1,5 @@
 import {DAILY_POLICY} from '../lib/daily-practice.js';
-import {GUIDED_LEARNING_POLICY,LEARNING_MODEL,QUESTION_POLICY,isLearningTarget,SELECTION_POLICY,inTargetBand,isCoveragePlan,COVERAGE_POLICY,REVIEW_POLICY,reviewFloor,calibratedWord,vocabularyBand} from '../lib/learning-model.js';
+import {GUIDED_LEARNING_POLICY,SENTENCE_MASTERY_POLICY,LEARNING_MODEL,QUESTION_POLICY,isLearningTarget,SELECTION_POLICY,inTargetBand,isCoveragePlan,COVERAGE_POLICY,REVIEW_POLICY,reviewFloor,calibratedWord,vocabularyBand} from '../lib/learning-model.js';
 import {waitUntil} from '@vercel/functions';
 import {BANK_COST_POLICY,templateOnlyQuestions,preflightNewTargets,supplyRequest,deduplicateSupplyRequests} from '../lib/server/bank-only-policy.js';
 import {makePreparedPlan,learnerSnapshot,generationItems,browserQuestion,passageKeys} from '../lib/prepared-plan.js';
@@ -66,11 +66,13 @@ export async function prepare(job,key,generate=generatePrepared,call=rpc,options
  const curriculum=[...(job.curriculum||[]),...authoredCurriculum(job.account)];
  const canReuse=['round-25-errors-5-12.16.39','round-adaptive-breadth-25-5-20261019'].includes(job.payload?.roundPolicy)
   &&(!options.guided||job.payload.guidedPolicy===GUIDED_LEARNING_POLICY)
+  &&(!options.mastery||job.payload.masteryPolicy===SENTENCE_MASTERY_POLICY)
   &&job.payload.coveragePolicy===COVERAGE_POLICY&&job.payload.reviewPolicy===REVIEW_POLICY&&job.payload.engine===LEARNING_MODEL
   &&job.payload.questionPolicy===QUESTION_POLICY&&job.payload.selectionPolicy===SELECTION_POLICY&&job.payload.budget?.policy===DAILY_POLICY
   &&job.payload.snapshot===learnerSnapshot(job.learner)&&job.payload.plans?.length>0
   &&job.payload.plans.every(p=>isLearningTarget(p.w?.w,p.w?.cat,p.w?.band)&&p.w.band===vocabularyBand(p.w)&&(p.review||isCoveragePlan(p)||inTargetBand(p.w,job.learner.difficulty)));
- const payload=recovering||canReuse?job.payload:makePreparedPlan(job.learner,job.catalog,curriculum,job.account,job.profile,{guided:options.guided,supplyPreference:reviewSupply(job,curriculum)});
+ const payload=recovering||canReuse?job.payload:makePreparedPlan(job.learner,job.catalog,curriculum,job.account,job.profile,{guided:options.guided,mastery:options.mastery,supplyPreference:reviewSupply(job,curriculum)});
+ if(!recovering&&options.mastery)payload.masteryPolicy=SENTENCE_MASTERY_POLICY;
  const guided=payload.guidedPolicy===GUIDED_LEARNING_POLICY;
  const generationLearner=withReservedHistory(job.learner,job.reserved||[]);
  if(job.kind==='reserve'){payload.reserve=true;payload.reserveSlot=job.slot;}
@@ -219,7 +221,7 @@ export default async function handler(req,res){
  try{
   const job=await rpc('claim_preparation',{p_id:id,p_key:key});
   if(!job)return res.status(202).json({accepted:false});
-  waitUntil(runPreparation(job,key,rpc,(job,key,generate,call)=>prepare(job,key,generate,call,{guided:true})).catch(error=>{console.error(JSON.stringify({event:'preparation_retry',reason:String(error?.message||error).slice(0,200)}))}));
+  waitUntil(runPreparation(job,key,rpc,(job,key,generate,call)=>prepare(job,key,generate,call,{guided:true,mastery:true})).catch(error=>{console.error(JSON.stringify({event:'preparation_retry',reason:String(error?.message||error).slice(0,200)}))}));
   return res.status(202).json({accepted:true});
  }catch{return res.status(503).json({error:'Preparation unavailable'})}
 }
