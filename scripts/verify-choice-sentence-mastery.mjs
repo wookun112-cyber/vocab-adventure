@@ -3,8 +3,8 @@ import {writeFileSync} from 'node:fs';
 import {AUTHORED_OWNER} from '../lib/authored-policy.js';
 import {authoredCurriculum} from '../api/authored-bank.js';
 import {prepare} from '../api/prepare-worker.js';
-import {SENTENCE_MASTERY_POLICY,dateAfter,learningDay,scheduleSentenceMastery,sentenceMasteryDue,sentenceMasterySchedule,studyBudget,vocabularyMasteryStatus} from '../lib/learning-model.js';
-import {masteryWork,masteryChoiceQuestion,masteryChoiceValid} from '../lib/daily-practice.js';
+import {SENTENCE_MASTERY_POLICY,dateAfter,diverseVocabulary,learningDay,scheduleSentenceMastery,sentenceMasteryDue,sentenceMasterySchedule,studyBudget,vocabularyMasteryStatus} from '../lib/learning-model.js';
+import {masteryWork,masteryChoiceQuestion,masteryChoiceValid,spacedMasteryRetries} from '../lib/daily-practice.js';
 import {ROUND_POLICY,ROUND_MIN_MS,roundState} from '../lib/study-rounds.js';
 
 const curriculum=authoredCurriculum(AUTHORED_OWNER);
@@ -18,12 +18,21 @@ const learner={name:'테스트',difficulty:3,levelTestCompleted:true,words:{
  [future]:{...seen,nextReviewAt:tomorrow,sentenceMastery:{stage:'scheduled',day:prior,due:tomorrow,stamp:1}},
  [confirmed]:{...seen,nextReviewAt:null,sentenceMastery:{stage:'confirmed',day:prior,due:null,stamp:1,monthPassed:true}}
 },textbookReview:Object.fromEntries(Array.from({length:12},(_,i)=>[i,{word:'비례',nextReviewAt:today}]))};
+const domainExamples=new Map();
+for(const row of curriculum.filter(w=>w.band===3&&!source.some(v=>v.word===w.word))){
+ if(!domainExamples.has(row.domain))domainExamples.set(row.domain,row);
+}
+const supplemental=[...domainExamples.values()].slice(0,6);
+for(const row of supplemental)learner.words[row.word]={...seen,nextReviewAt:dateAfter(today,90)};
+const catalog=Object.fromEntries(supplemental.map(row=>[row.word,{w:row.word,d:row.definition,band:row.band,cat:row.domain,source:'fixed'}]));
 assert.equal(studyBudget(learner,today).due,3);
 const packet=await prepare({account:AUTHORED_OWNER,profile:'test',learner,curriculum},'test',undefined,
  async (_name,args)=>{assert.equal(args.p_failed,false);return true},{guided:true,mastery:true});
 assert.equal(packet.masteryPolicy,SENTENCE_MASTERY_POLICY);
 assert.deepEqual(new Set(packet.baseWords.map(w=>w.w)),new Set([first,second,due]));
 assert.equal(packet.ready.length,3);
+assert.ok(new Set(packet.supplementalChoices.map(q=>q.w.cat)).size>=3);
+assert.ok(packet.supplementalChoices.every(q=>q.ctx&&q.opts.length>0&&catalog[q.w.w]));
 
 const target=packet.baseWords.find(w=>w.w===first);
 const fallbackPlan={id:'2',w:target,type:'mc_usage',stage:'bridge',masteryKind:'choice'};
@@ -32,13 +41,24 @@ const original=masteryChoiceQuestion(fallbackPlan,words);
 const retry=masteryChoiceQuestion(fallbackPlan,words,[original]);
 assert.ok(masteryChoiceValid(original,fallbackPlan)&&masteryChoiceValid(retry,fallbackPlan));
 assert.notEqual(original.signature,retry.signature);
+assert.ok(!original.q.includes('첫 글자')&&!retry.q.includes('첫 글자'));
+const fromHistory=masteryChoiceQuestion(fallbackPlan,words,[],[original.signature+'|'+original.opts.map(o=>o.t).join('§')]);
+assert.notEqual(fromHistory.signature,original.signature);
 assert.equal(masteryChoiceValid({...original,opts:original.opts.map(o=>({...o,ok:true}))},fallbackPlan),false);
+const districts=diverseVocabulary(Object.values(catalog),learner,4,[],'fixture');
+assert.equal(new Set(districts.map(w=>w.cat)).size,4,'fillers cover several domains across one round');
+const sameTopic=[{w:'관찰',cat:'과학'},{w:'실험',cat:'과학'}];
+assert.equal(diverseVocabulary(sameTopic,{words:{관찰:{lastChoiceAt:2},실험:{lastChoiceAt:1}}},1)[0].w,'실험');
+assert.equal(diverseVocabulary(sameTopic,{words:{관찰:{lastChoiceAt:2}}},1,[sameTopic[0]])[0].w,'실험');
 
 const round={masteryPolicy:SENTENCE_MASTERY_POLICY,guidedPolicy:packet.guidedPolicy,roundPolicy:ROUND_POLICY,mode:'daily',
  baseWords:packet.baseWords,plans:packet.plans.map(p=>p.w.w===due?{...p,masteryDeferred:true}:p),results:[]};
 const attempt=(word,type,credit,answeredAt,extra={})=>({word,type,credit,contextSuccess:credit===1,answeredAt,masteryKind:type==='subjective_use'?'sentence':'choice',...extra});
 round.results.push(attempt(first,'mc_usage',0,1),attempt(second,'mc_usage',1,2));
 assert.deepEqual(masteryWork(round).choice,[first]);
+assert.deepEqual(spacedMasteryRetries(round,[first]),{ready:[],waiting:[first]});
+assert.deepEqual(spacedMasteryRetries({...round,results:[...round.results,attempt(second,'mc_usage',1,3)]},[first]),{ready:[],waiting:[first]});
+assert.deepEqual(spacedMasteryRetries({...round,results:[...round.results,attempt('근거','mc_usage',1,3)]},[first]),{ready:[first],waiting:[]});
 assert.ok(masteryWork(round).writing.some(w=>w.word.w===due&&w.recheck));
 round.results.push(attempt(first,'mc_usage',1,3),attempt(due,'subjective_use',0,4));
 assert.deepEqual(masteryWork(round).choice,[due]);
@@ -89,5 +109,5 @@ assert.equal(legacy.sentenceMastery.stage,'learning');
 scheduleSentenceMastery(legacy,attempt(first,'subjective_use',1,4),false,'2028-02-29');
 assert.equal(legacy.nextReviewAt,'2028-03-14');
 
-if(process.env.MASTERY_BROWSER_FIXTURE)writeFileSync(process.env.MASTERY_BROWSER_FIXTURE,JSON.stringify({packet,learner,first,second,due,future,confirmed,today}));
-console.log('Choice-to-sentence mastery verified: objective retry, 14-day and calendar-month checks, month-end dates, legacy schedules and carryover guards.');
+if(process.env.MASTERY_BROWSER_FIXTURE)writeFileSync(process.env.MASTERY_BROWSER_FIXTURE,JSON.stringify({packet,learner,catalog,first,second,due,future,confirmed,today}));
+console.log('Choice-to-sentence mastery verified: varied topics, spaced objective retries, no initial-letter clues, 14-day and monthly checks.');
