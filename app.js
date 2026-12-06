@@ -3,9 +3,9 @@ import {sentenceUseQuestionValid} from './lib/sentence-use-template.js';
 import {DELIVERY_POLICY,localPracticeQuestion} from './lib/local-delivery.js';
 import * as studyHistory from './lib/study-history.js';
 import {READING_EXPOSURE_POLICY,readingPassageById,prepareReadingExposure,prepareGuidedReading,chooseGuidedReading,chooseSupplementalReading,recordedExposure} from './lib/reading-exposure.js';
-import {DAILY_POLICY,MINIMUM_STUDY_POLICY,MINIMUM_STUDY_MS,minimumStudyReached,buildDailyPlan,usageCompleted,usageLessonComplete,nextUsagePlan,applyPendingReviewPolicy,masteryWork,masteryChoiceQuestion,masteryChoiceValid} from './lib/daily-practice.js';
+import {DAILY_POLICY,MINIMUM_STUDY_POLICY,MINIMUM_STUDY_MS,minimumStudyReached,buildDailyPlan,usageCompleted,usageLessonComplete,nextUsagePlan,applyPendingReviewPolicy,masteryWork,masteryChoiceQuestion,masteryChoiceValid,spacedMasteryRetries} from './lib/daily-practice.js';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
-import {copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,SENTENCE_MASTERY_POLICY,SENTENCE_MASTERY_SCHEDULE_REVISION,sentenceMasteryDue,sentenceMasterySchedule,scheduleSentenceMastery,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
+import {copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,SENTENCE_MASTERY_POLICY,SENTENCE_MASTERY_SCHEDULE_REVISION,VOCABULARY_VARIETY_REVISION,diverseVocabulary,sentenceMasteryDue,sentenceMasterySchedule,scheduleSentenceMastery,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
 const SUPABASE_URL='https://qhqumfgbbsurgmlpyira.supabase.co';
 const SUPABASE_KEY='sb_publishable_c7R0cHF0-lY7D7MA9xJoog_x6BLpUMN';
 const AUTH_LOGIN_TIMEOUT_MS=12000;
@@ -1043,6 +1043,16 @@ function rememberQuestion(q){
    st.problemHistory=[...(st.problemHistory||[]),memory].slice(-8);
  }
 }
+function recordChoicePresentation(q,plan,learner){
+ if(!plan||plan.choicePresentedAt||!q.type.startsWith('mc_')||!q.opts?.length)return;
+ const st=wordState(q.w.w),keys=passageKeys(q.ctx);
+ const recent=Array.isArray(learner.recentChoicePassages)?learner.recentChoicePassages:[];
+ const known=new Set([...recent,...(st.usedPassageKeys||[]),...(st.shownExamples||[]).flatMap(text=>passageKeys(text))]);
+ plan.choicePresentedAt=Date.now();
+ plan.freshChoiceContext=keys.length>0&&!keys.some(key=>known.has(key));
+ st.lastChoiceAt=plan.choicePresentedAt;
+ if(keys.length)learner.recentChoicePassages=[...new Set([...recent.filter(k=>!keys.includes(k)),...keys])].slice(-240);
+}
 const QUESTION_BATCH_SIZE=4;
 const FIRST_QUESTION_COUNT=1;
 let preparationBlock=null;
@@ -1100,8 +1110,8 @@ const SCENARIOS=['집에서 가족과 계획을 세우는 일','학교에서 친
 function preparationSnapshot(profile){
  const c=state.users[profile];
  const budget=guidedStudyBudget(c);
- const words=Object.entries(c.words||{}).filter(([,s])=>s.seen>0||s.introducedAt).sort(([a],[b])=>a.localeCompare(b)).map(([w,s])=>[w,s.seen,s.correct,s.wrong,s.streak,s.supportLevel,s.nextReviewAt,s.lastFeedbackDate,(s.usedPassageKeys||[]).length,s.introducedAt||null]);
- return JSON.stringify([c.difficulty,c.levelTestCompleted,words,c.lastDate||null,Object.entries(c.unfinishedUsage||{}).sort(([a],[b])=>a.localeCompare(b)), 'round-25-errors-5-12.16.39',AUTHORED_REVISION+':'+REVIEW_POLICY+':'+COVERAGE_POLICY+':'+RETENTION_POLICY+':'+CORRECT_COOLDOWN_POLICY,GUIDED_LEARNING_POLICY,budget.textbookDue,budget.newCount,c.readingSeen?.at(-1)||null,SENTENCE_MASTERY_POLICY,SENTENCE_MASTERY_SCHEDULE_REVISION]);
+ const words=Object.entries(c.words||{}).filter(([,s])=>s.seen>0||s.introducedAt).sort(([a],[b])=>a.localeCompare(b)).map(([w,s])=>[w,s.seen,s.correct,s.wrong,s.streak,s.supportLevel,s.nextReviewAt,s.lastFeedbackDate,(s.usedPassageKeys||[]).length,s.introducedAt||null,s.lastChoiceAt||0]);
+ return JSON.stringify([c.difficulty,c.levelTestCompleted,words,c.lastDate||null,Object.entries(c.unfinishedUsage||{}).sort(([a],[b])=>a.localeCompare(b)), 'round-25-errors-5-12.16.39',AUTHORED_REVISION+':'+REVIEW_POLICY+':'+COVERAGE_POLICY+':'+RETENTION_POLICY+':'+CORRECT_COOLDOWN_POLICY,GUIDED_LEARNING_POLICY,budget.textbookDue,budget.newCount,c.readingSeen?.at(-1)||null,SENTENCE_MASTERY_POLICY,SENTENCE_MASTERY_SCHEDULE_REVISION,VOCABULARY_VARIETY_REVISION]);
 }
 function preparationKey(mode,profile=state.selected,account=authUser?.id){return 'vocab-prepared-'+account+'-'+profile+'-'+mode}
 function assignScenarios(plans){
@@ -1627,7 +1637,9 @@ function renderQuestion(savedHint=0){
  if(current>=session.queue.length||current>=session.target){finishSession();return}
  if(session.model===LEARNING_MODEL&&!session.introDone&&current>=session.introAt){show('intro');renderIntro();return}
  const deliveredJob=(session.gradingQueue||[]).find(j=>j.id===session.preparation.plans[current]?.deferredGradeId&&j.status==='ready');
- const q=presentWrittenQuestion({...session.queue[current],w:calibratedWord(session.queue[current].w)});rememberQuestion(q); selectedOption=null; answerSource='typed';hintLevel=clamp(savedHint,0,(q.hints||[]).length);
+ const q=presentWrittenQuestion({...session.queue[current],w:calibratedWord(session.queue[current].w)});
+ if(session.masteryPolicy)recordChoicePresentation(q,session.preparation.plans[current],child());
+ rememberQuestion(q);selectedOption=null;answerSource='typed';hintLevel=clamp(savedHint,0,(q.hints||[]).length);
  beginLearningWindow('question:'+session.lessonId+':'+current+':'+q.w.w);
  $('learnType').textContent=session.preparation.plans[current]?.minimumPractice?'보충 복습':STAGE_LABELS[q.stage]||(session.mode==='level'?'시작 수준 확인':session.mode==='review'?'집중 복습':'오늘의 학습');
  if($('learningPath'))$('learningPath').textContent=session.masteryPolicy?'객관식으로 다지기 → 마지막 문장 만들기':session.guidedPolicy===GUIDED_LEARNING_POLICY?'예정 복습 → 새 어휘 뜻과 쓰임 → 내 문장 → 연결 독해':studyHistory.isBreadthRound(session)&&!session.sentenceCyclePolicy
@@ -1657,7 +1669,7 @@ function renderQuestion(savedHint=0){
  submit.classList.toggle('hidden',!q.open);
  submit.disabled=grading;submit.textContent=grading?'답안 확인 중…':'채점하기';
  $('answer').placeholder=q.type==='subjective_use'?'이 단어를 넣어 나만의 문장을 써 보세요.':'설명에 해당하는 단어를 써 보세요.';
- $('hint').classList.remove('hidden');$('dontKnow').classList.remove('hidden'); $('hint').disabled=false; $('hint').textContent='힌트';
+ $('hint').classList.toggle('hidden',!!q.choiceDirection&&!q.hints?.length);$('dontKnow').classList.remove('hidden'); $('hint').disabled=false; $('hint').textContent='힌트';
  if(q.opts?.length)q.opts.forEach((o,i)=>{
    const b=document.createElement('button');b.className='option';b.textContent=o.t;
    b.onclick=()=>{if($('next').classList.contains('hidden')){selectedOption=i;document.querySelectorAll('#options .option').forEach((x,j)=>x.classList.toggle('selected',j===i));gradeCurrent(false)}};
@@ -1734,6 +1746,7 @@ function applyResult(q,result,feedback,normalized='',meta={}){
  const rec={rawAnswer:meta.rawAnswer??normalized,inputAtReveal:meta.inputAtReveal||'',submissionAction:meta.submissionAction||(meta.gradingJobId?'graded':'direct'),feedback:String(feedback||'').slice(0,800),copiedExample,gradingJobId:meta.gradingJobId||null,word:q.w.w,result,credit,type:q.type,band:q.w.band||3,contextSuccess,targetRecall,independent,practiceOnly,hintUsed,revealed,meaningUnknown:meta.meaningUnknown===true,signature:q.signature||'',remedial:!!q.remedial,answeredAt,studyDate:answerDay};
  if(minimumPractice)rec.minimumPractice=true;
  if(session.masteryPolicy&&assessmentPlan?.masteryKind)rec.masteryKind=assessmentPlan.masteryKind;
+ if(assessmentPlan?.freshChoiceContext)rec.freshChoiceContext=true;
  // Due reviewed words count toward the assessment on their first unassisted
  // attempt, without being reintroduced or earning premature spaced mastery.
  const firstToday=!delayed&&!newer&&priorFeedbackDate!==answerDay&&!session.results.some(r=>r.word===q.w.w&&!r.excludedFromVocabulary);
@@ -2571,14 +2584,17 @@ function masteryPlan(word,index,kind,extra={}){
   taskDemand:'standard',needsCard:false,firstLearning:false,review:true,practiceOnly:false,levelEligible:false,
   answerSlot:index%5,masteryKind:kind,...extra};
 }
-function chooseMasteryChoice(p,plan,learner){
+function chooseMasteryChoice(p,plan,learner,contextOnly=false){
  const ready=[...p.ready.values()];
- for(const type of ['mc_usage','mc_context']){
+ const types=plan.remedial||plan.masteryExtra?['mc_context','mc_usage']:['mc_usage','mc_context'];
+ for(const type of types){
   const trial={...plan,type};
   const question=localPracticeQuestion(trial,{...learner,difficulty:p.difficulty||learner.difficulty},p.practicePool||[],ready,p.account);
-  if(question&&!ready.some(q=>practiceContent(q)===practiceContent(question)))return {plan:trial,question};
+  if(question&&(!contextOnly||question.ctx?.trim())&&!ready.some(q=>practiceContent(q)===practiceContent(question)))return {plan:trial,question};
  }
- const question=masteryChoiceQuestion(plan,WORDS,ready);
+ if(contextOnly)return null;
+ const history=learner.words?.[plan.w.w]?.problemHistory||[];
+ const question=masteryChoiceQuestion(plan,WORDS,[...history,...ready],learner.recentProblems||[]);
  return question?{plan,question}:null;
 }
 function dueMasteryWords(learner,day){
@@ -2589,7 +2605,9 @@ function prepareMasteryRound(p,learner){
  if(p.plans.every(plan=>plan.masteryKind))return;
  const day=today(),assigned=new Set(p.plans.map(plan=>plan.w.w));
  const due=dueMasteryWords(learner,day).filter(w=>!assigned.has(w.w));
- const plans=p.plans.slice(),ready=new Map(p.ready),source={...p,ready};
+ const plans=p.plans.slice(),ready=new Map(p.ready);
+ const practicePool=[...(p.practicePool||[]),...(p.supplementalChoices||[])];
+ const source={...p,ready,practicePool};
  const replacements=new Map(),additions=[];
  for(const [i,original] of p.plans.entries()){
   const oldQuestion=ready.get(i);
@@ -2614,7 +2632,7 @@ function prepareMasteryRound(p,learner){
   const plan=masteryPlan(word,plans.length+additions.length,'sentence',{masteryDeferred:true});
   ready.set(Number(plan.id),localPracticeQuestion(plan,learner));additions.push(plan);
  }
- p.plans=plans;p.ready=ready;p.append(additions);
+ p.plans=plans;p.ready=ready;p.practicePool=practicePool;p.append(additions);
  p.baseWords=[...p.baseWords.map(w=>replacements.get(w.w)||w),...additions.map(plan=>plan.w)];
  p.queue.length=0;
  p.notify();
@@ -2625,34 +2643,55 @@ function appendMasteryStep(active,elapsed){
  const add=({plan,question})=>{
   p.append([plan]);p.ready.set(Number(plan.id),question);active.target=p.plans.length;p.notify();
  };
- if(work.choice.length){
-  for(const name of work.choice){
+ const targeted=new Set(active.baseWords.map(w=>w.w));
+ const retry=names=>{
+  for(const name of names){
    const word=catalog.get(name);if(!word)continue;
-   const plan=masteryPlan(word,p.plans.length,'choice',{remedial:true,masteryExtra:!active.baseWords.some(w=>w.w===name)});
+   const plan=masteryPlan(word,p.plans.length,'choice',{remedial:true,masteryExtra:!targeted.has(name)});
    const candidate=chooseMasteryChoice(p,plan,c);
    if(candidate){add(candidate);return true}
   }
   return false;
  }
- const writingStarted=p.plans.some(plan=>plan.masteryKind==='sentence'&&!plan.masteryDeferred);
- if(!writingStarted&&elapsed<14*60*1000&&work.writing.length){
+ const differentChoice=()=>{
   const used=new Set(p.plans.map(plan=>plan.w.w));
-  for(const word of WORDS){
+  const unresolved=new Set(work.choice);
+  const eligible=WORDS.filter(word=>{
    const st=c.words[word.w];
-   if(used.has(word.w)||!isLearningTarget(word)||!inTargetBand(word,c.difficulty)||!(st?.seen||st?.introducedAt)||st.sentenceMastery&&st.sentenceMastery.stage!=='learning')continue;
-   const plan=masteryPlan(word,p.plans.length,'choice',{masteryExtra:true,practiceOnly:true});
+   return !used.has(word.w)&&!unresolved.has(word.w)&&isLearningTarget(word)&&inTargetBand(word,c.difficulty)&&
+    (st?.seen||st?.introducedAt)&&(!st.sentenceMastery||st.sentenceMastery.stage==='learning');
+  });
+  const preceding=p.plans.filter(plan=>!plan.masteryDeferred).map(plan=>plan.w);
+  const approved=new Set((p.practicePool||[]).filter(q=>q.opts?.length&&q.ctx?.trim()).map(q=>q.w.w));
+  const prepared=diverseVocabulary(eligible.filter(w=>approved.has(w.w)),c,16,preceding,active.lessonId);
+  for(const word of prepared){
+   const plan=masteryPlan(word,p.plans.length,'choice',{masteryExtra:!targeted.has(word.w),practiceOnly:true});
+   const candidate=chooseMasteryChoice(p,plan,c,true);
+   if(candidate){add(candidate);return true}
+  }
+  for(const word of diverseVocabulary(eligible,c,32,preceding,active.lessonId)){
+   const plan=masteryPlan(word,p.plans.length,'choice',{masteryExtra:!targeted.has(word.w),practiceOnly:true});
    const candidate=chooseMasteryChoice(p,plan,c);
    if(candidate){add(candidate);return true}
   }
   const attempts=new Map();
   for(const plan of p.plans)if(plan.masteryKind==='choice')attempts.set(plan.w.w,(attempts.get(plan.w.w)||0)+1);
-  const prepared=work.writing.filter(item=>!item.recheck).sort((a,b)=>(attempts.get(a.word.w)||0)-(attempts.get(b.word.w)||0));
-  for(const {word} of prepared){
+  const recent=new Set(active.results.filter(r=>!r.excludedFromVocabulary).slice(-2).map(r=>r.word));
+  const practiced=work.writing.filter(item=>!item.recheck&&!unresolved.has(item.word.w)&&(!unresolved.size||!recent.has(item.word.w)))
+   .sort((a,b)=>(attempts.get(a.word.w)||0)-(attempts.get(b.word.w)||0));
+  for(const {word} of practiced){
    const plan=masteryPlan(word,p.plans.length,'choice',{practiceOnly:true});
    const candidate=chooseMasteryChoice(p,plan,c);
    if(candidate){add(candidate);return true}
   }
+  return false;
+ };
+ if(work.choice.length){
+  const spaced=spacedMasteryRetries(active,work.choice);
+  return retry(spaced.ready)||(spaced.waiting.length>0&&differentChoice())||retry(spaced.waiting);
  }
+ const writingStarted=p.plans.some(plan=>plan.masteryKind==='sentence'&&!plan.masteryDeferred);
+ if(!writingStarted&&elapsed<14*60*1000&&work.writing.length&&differentChoice())return true;
  const target=work.writing.find(item=>item.recheck)||work.writing[0];
  if(!target)return false;
  const plan=masteryPlan(target.word,p.plans.length,'sentence',{masteryRecheck:target.recheck});
@@ -2873,9 +2912,12 @@ function completeStudyRound(reason='completed'){
  if((c.lastStudyDate||c.lastDate)!==today()){c.learningDays++;c.lastStudyDate=today()}
  c.lastDate=today();updateLearningLevels(c,r,today(),{lessonId:active.lessonId,active});
  const readingAnswers=[active.readingPractice,...(active.supplementalReadings||[])].flatMap(p=>p?.answers||[]);
+ const contextual=r.filter(result=>result.freshChoiceContext);
+ const freshReading=[active.readingPractice,...(active.supplementalReadings||[])].filter(p=>p?.firstExposure).flatMap(p=>p.answers||[]);
  c.sessions.unshift({lessonId:active.lessonId,roundNumber:active.roundNumber,roundPolicy:active.roundPolicy,roundEndReason:reason,status:'completed',date:today(),mode:active.mode,
   score:total?Math.round(r.reduce((sum,x)=>sum+(x.credit||0),0)/total*100):null,total,good,wrong,difficulty:c.difficulty,model:active.model,
-  activeMinutes:Math.round(activeTime(active)/6000)/10,readingAnswered:readingAnswers.length,readingCorrect:readingAnswers.filter(x=>x.correct).length,readingPassage:active.readingPractice?.id||null,readingFirstExposure:active.readingPractice?.firstExposure===true,levelAdjustment:c.lastLevelAdjustment});
+  activeMinutes:Math.round(activeTime(active)/6000)/10,readingAnswered:readingAnswers.length,readingCorrect:readingAnswers.filter(x=>x.correct).length,readingPassage:active.readingPractice?.id||null,readingFirstExposure:active.readingPractice?.firstExposure===true,levelAdjustment:c.lastLevelAdjustment,
+  ...(active.masteryPolicy?{freshContextAnswered:contextual.length+freshReading.length,freshContextCorrect:contextual.filter(r=>r.credit>=1&&r.contextSuccess&&!r.hintUsed&&!r.revealed).length+freshReading.filter(a=>a.correct).length}:{})});
  c.sessions=c.sessions.slice(0,60);
  if(reason!=='time_limit')rewardCompletion();
  c.activeLesson=null;c.preparationRevision=(c.preparationRevision||0)+1;
@@ -3121,6 +3163,9 @@ function renderReport(){
  const mastery=available?curriculumMasterySummary(vocabularyIndex.rows,c):null,mt=mastery?.totals;
  const readingChecks=(c.readingChecks||[]).slice(-20);
  const readingAnswered=readingChecks.length,readingCorrect=readingChecks.filter(item=>item.correct).length;
+ const freshContext=(c.sessions||[]).slice(0,5).reduce((total,round)=>({
+  attempts:total.attempts+(Number(round.freshContextAnswered)||0),correct:total.correct+(Number(round.freshContextCorrect)||0)
+ }),{attempts:0,correct:0});
  const textbookChecks=Object.values(c.textbookReview||{}).reduce((total,item)=>({
   attempts:total.attempts+(item.recallAttempts||0),success:total.success+(item.recallSuccess||0)}),{attempts:0,success:0});
  renderTodayCompletion(c,'reportTodayCompletion');
@@ -3148,6 +3193,7 @@ function renderReport(){
  </div><p class="muted">${escapeHtml(nextPromotion)} ${hasPromotion?'평가일 '+escapeHtml(assessment.date||'')+' · '+escapeHtml(assessment.reason||''):''}</p>
  <p class="muted">70%대부터 상위 단계 통과 시 승급을 고려하고, 80% 이상에서는 적극적으로 올려요. 상위 단계에서 몇 문제를 틀렸다고 바로 장기 등급을 낮추지 않으며 7일·30일 복습도 유지합니다.</p></div>
  <div class="card"><h3>처음 보는 연결 지문</h3><p class="muted">${readingAnswered?'최근 첫 풀이 '+readingCorrect+'/'+readingAnswered+'문제 · '+Math.round(readingCorrect/readingAnswered*100)+'%':'처음 보는 연결 지문을 풀면 결과가 여기에 표시돼요.'}</p></div>
+ <div class="card"><h3>새 문맥 첫 시도 정답률</h3><p class="muted">${freshContext.attempts?Math.round(freshContext.correct/freshContext.attempts*100)+'% · 정답 '+freshContext.correct+' / '+freshContext.attempts+'문제 (최근 5회차)':'새 문맥 문제를 풀면 결과가 기록돼요.'}</p></div>
  <div class="card"><h3>교과서 어휘 지연 회상</h3><p class="muted">${textbookChecks.attempts?textbookChecks.success+'/'+textbookChecks.attempts+'회 · '+Math.round(textbookChecks.success/textbookChecks.attempts*100)+'%':'예정 복습에서 직접 답하면 결과가 여기에 표시돼요.'}</p></div>
   <div class="card"><h3>2~9단계 필수 어휘 전체 숙달</h3><p class="muted">${mt?'검수 단어 '+mt.total+'개 · 마스터 '+mt.mastered+'개 · 글에서 접함 '+mt.exposed+'개 · 미학습 '+mt.unseen+'개 · 기억 재확인 '+mt.refresh+'개':'검수된 어휘 목록을 확인 중입니다. 단어장을 열면 전체 숙달 현황이 표시됩니다.'}</p><p class="muted">난이도가 올라가도 미학습·미숙달 단어는 남습니다. 글로 쓸 수 있는지와 다른 날 직접 기억하는지, 7일·30일 뒤 기억까지 확인해 마스터로 분류합니다.</p></div>
   <div class="card"><div class="eyebrow">맞히는 방식과 기억을 따로 확인</div><h3>어휘 학습의 네 가지 모습</h3><div class="evidence-grid">${metric('보기로 알아보기',stats.recognition,'첫 답 기준')}${metric('다른 날 직접 회상',stats.recall,'보기·힌트 없이')}${metric('문맥에서 뜻 고르기',stats.transfer,'첫 답 기준')}${metric('내 문장에 사용',stats.use,'목표어를 보여준 사용 활동')}</div></div>

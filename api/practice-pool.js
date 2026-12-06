@@ -5,6 +5,7 @@ import {OFFLINE_ROWS} from '../lib/server/offline-bank-runtime.js';
 import {authoredQuestionValid} from '../lib/authored-policy.js';
 import {hydrateFromBank} from '../lib/question-bank.js';
 import {DELIVERY_POLICY,localSentenceQuestion} from '../lib/local-delivery.js';
+import {calibratedWord,diverseVocabulary,inTargetBand,isLearningTarget} from '../lib/learning-model.js';
 
 // A failed sentence must always have a reviewed multiple-choice bridge available.
 // Novel variants are preferred; exhausting history must never remove that bridge.
@@ -39,5 +40,29 @@ export function bundlePractice(payload,learner,account,entries=[],reserved=[]){
  }
  payload.practicePool=pool;payload.deliveryPolicy=DELIVERY_POLICY;
  return payload;
+}
+export function bundleSupplementalChoices(payload,learner,account,curriculum,entries=[],reserved=[]){
+ const assigned=new Set((payload.baseWords||[]).map(word=>word.w));
+ const candidates=curriculum.map(row=>calibratedWord({w:row.word,d:row.definition,band:row.band,cat:row.domain,source:'fixed'})).filter(word=>{
+  const state=learner.words?.[word.w];
+  return !assigned.has(word.w)&&isLearningTarget(word)&&inTargetBand(word,learner.difficulty)&&
+   (state?.seen||state?.introducedAt)&&(!state.sentenceMastery||state.sentenceMastery.stage==='learning');
+ });
+ const order=diverseVocabulary(candidates,learner,24,payload.baseWords,payload.plannedFor);
+ const choices=[],held=[...reserved,...(payload.ready||[]).map(([,q])=>q),...(payload.practicePool||[])];
+ let supplied=0;
+ for(const word of order){
+  const start=choices.length;
+  for(const [slot,type] of ['mc_context','mc_usage','mc_context'].entries()){
+   const plan={id:'supplement:'+word.w+':'+slot,w:word,type,review:true,practiceOnly:true,taskDemand:'standard',stage:'bridge',supportLevel:0,needsCard:false};
+   const approved=authoredEntry({...plan,supportLevel:3},learner,account,[...held,...choices]);
+   const trial={account,plans:[plan],ready:[]};
+   if(hydrateFromBank(trial,learner,[...(approved?[approved]:[]),...entries],[...held,...choices])&&trial.ready[0][1].ctx?.trim()){
+    choices.push(trial.ready[0][1]);
+   }
+  }
+  if(choices.length>start&&++supplied>=12)break;
+ }
+ return choices;
 }
 export default function handler(req,res){return res.status(404).json({error:'Not found'})}

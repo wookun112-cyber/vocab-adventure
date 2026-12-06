@@ -8,7 +8,7 @@ import {authoredCurriculum,authoredEntry,authoredQuestion,authoredAvailability} 
 import {chooseGuidedReading} from '../lib/reading-exposure.js';
 import {AUTHORED_REVISION} from '../lib/authored-policy.js';
 import {sentenceUseQuestion,sentenceUseQuestionValid} from '../lib/sentence-use-template.js';
-import {bundlePractice} from './practice-pool.js';
+import {bundlePractice,bundleSupplementalChoices} from './practice-pool.js';
 import {buildStudyTopups,buildRealtimePool} from './study-topups.js';
 const URL='https://qhqumfgbbsurgmlpyira.supabase.co';
 const KEY='sb_publishable_c7R0cHF0-lY7D7MA9xJoog_x6BLpUMN';
@@ -116,6 +116,7 @@ export async function prepare(job,key,generate=generatePrepared,call=rpc,options
  }
  payload.ready=[...supplied].sort(([a],[b])=>a-b);
  bundlePractice(payload,job.learner,job.account,job.bank||[],job.reserved||[]);
+ if(!recovering&&options.mastery)payload.supplementalChoices=bundleSupplementalChoices(payload,job.learner,job.account,curriculum,job.bank||[],job.reserved||[]);
  if(guided&&!recovering)payload.guidedReading=matchedReading(payload,job.learner,job.account);
  if(!guided&&!payload.studyTopups?.targets?.length){
   const excluded=[...payload.baseWords.map(w=>w.w),...(job.reserved||[]).map(q=>q.w?.w).filter(Boolean)];
