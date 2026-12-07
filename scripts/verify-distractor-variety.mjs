@@ -83,6 +83,20 @@ assert.ok(weakAfter<=weakBefore,'weak "~만" options do not increase');
  assert.ok(checked>0,'recent-answer exclusion exercised');
 }
 
+// Scenes already answered as correct earlier would make the one unfamiliar
+// scene the answer, so unseen scenes are used first.
+{
+ const usage=[...new Map(pool.filter(q=>q.type==='mc_usage').map(q=>[q.w.w,q])).values()];
+ const answered=usage.slice(0,4),later=usage.slice(4,10),spentScenes=new Set(answered.map(q=>clean(q.opts.find(o=>o.ok).t)));
+ let fromSpent=0,fromFresh=0;
+ for(const q of pool.filter(q=>q.type==='mc_usage'&&![...answered,...later].some(a=>a.w.w===q.w.w))){
+  const history=[{word:q.w.w,signature:'old',context:'',options:[]}];
+  const after=varyDistractors(structuredClone(q),{history,pool,ready:[...answered,...later],seed:'spent'});
+  for(const o of after.opts.filter(o=>!o.ok&&!q.opts.some(x=>x.t===o.t)))spentScenes.has(clean(o.t))?fromSpent++:fromFresh++;
+ }
+ assert.ok(fromFresh>fromSpent,`unseen scenes come first (${fromFresh} fresh, ${fromSpent} answered)`);
+}
+
 // Non-choice questions and missing sources are left untouched.
 const sentence={w:words[0],type:'subjective_use',opts:[]};
 assert.equal(varyDistractors(sentence,{pool}),sentence);
