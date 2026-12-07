@@ -68,6 +68,21 @@ for(const q of pool.filter(q=>q.type==='mc_usage')){
 assert.ok(longestAfter<longestBefore,'correct scene is less often the only long option');
 assert.ok(weakAfter<=weakBefore,'weak "~만" options do not increase');
 
+// The questions just answered never lend their scene or word as a wrong option.
+{
+ const usage=pool.filter(q=>q.type==='mc_usage');
+ const recent=[...new Map(usage.map(q=>[q.w.w,q])).values()].slice(0,6);
+ const recentScenes=new Set(recent.map(q=>clean(q.opts.find(o=>o.ok).t))),recentNames=new Set(recent.map(q=>clean(q.w.w)));
+ let checked=0;
+ for(const q of pool.filter(q=>q.type.startsWith('mc_')&&!recent.some(r=>r.w.w===q.w.w))){
+  const history=[{word:q.w.w,signature:'old',context:'',options:q.opts.map(o=>o.t)}];
+  const after=varyDistractors(structuredClone(q),{history,pool,ready:recent,seed:'recent'});
+  if(after===q)continue;checked++;
+  for(const o of after.opts.filter(o=>!o.ok))assert.ok(!recentScenes.has(clean(o.t))&&!recentNames.has(clean(o.t)),'recent answers are not reused as distractors');
+ }
+ assert.ok(checked>0,'recent-answer exclusion exercised');
+}
+
 // Non-choice questions and missing sources are left untouched.
 const sentence={w:words[0],type:'subjective_use',opts:[]};
 assert.equal(varyDistractors(sentence,{pool}),sentence);
