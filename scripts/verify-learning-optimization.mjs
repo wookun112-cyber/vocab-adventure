@@ -73,13 +73,21 @@ const setup=level=>run(`state.selected='test';globalThis.c=child();c.difficulty=
  prepareMasteryRound(p,c);
  globalThis.active={masteryPolicy:'m',lessonId:'L',profile:'test',preparation:p,baseWords:p.baseWords,target:p.plans.length,
   results:${JSON.stringify([b0,b1,b2])}.flatMap((n,i)=>[{word:n,masteryKind:'choice',type:'mc_usage',credit:1,contextSuccess:true,answeredAt:i+1},{word:n,masteryKind:'sentence',type:'subjective_use',credit:1,contextSuccess:true,answeredAt:i+10}])};`);
-setup(3.5);
+// Two challenge words come first: unseen, 0.5–1.2 above the estimate, as choices.
+const challengePair=level=>{for(let i=0;i<2;i++){
+ assert.equal(run('appendMasteryStep(active,4*60000)'),true,'spare time is filled');
+ const [flag,b,seen,opts]=JSON.parse(run('JSON.stringify([!!p.plans.at(-1).challenge,wordDifficulty(c,p.plans.at(-1).w),!!c.words[p.plans.at(-1).w.w]?.seen,p.ready.get(p.plans.length-1).opts.length])'));
+ assert.ok(flag&&!seen&&opts>=4,'challenge word is an unseen-word choice');assert.ok(b>=level+.5-1e-9&&b<=level+1.2+1e-9,'challenge band '+b+' at level '+level);
+}};
+setup(3.5);challengePair(3.5);
 assert.equal(run('appendMasteryStep(active,5*60000)'),true,'spare time is filled');
 let last=JSON.parse(run('JSON.stringify([p.plans.at(-1).w.w,!!p.plans.at(-1).backlogReview,p.ready.get(p.plans.length-1).type])'));
 assert.deepEqual(last,[old1,true,'subjective_recall'],'the longest-unseen overdue word, recalled directly when likely to succeed');
 assert.equal(run('appendMasteryStep(active,6*60000)'),true);
+assert.ok(run('p.plans.at(-1).challenge===true'),'every fourth spare item is another challenge word');
+assert.equal(run('appendMasteryStep(active,6*60000)'),true);
 assert.equal(run('p.plans.at(-1).w.w'),old2,'then the next overdue word');
-setup(2);
+setup(2);challengePair(2);
 assert.equal(run('appendMasteryStep(active,5*60000)'),true);
 last=JSON.parse(run('JSON.stringify([p.plans.at(-1).w.w,p.ready.get(p.plans.length-1).opts.length>=4])'));
 assert.deepEqual(last,[old1,true],'a harder overdue word comes as a choice question');
@@ -90,5 +98,6 @@ while(added<20&&run('appendMasteryStep(active,7*60000)')){added++;run(`active.re
 const counts=JSON.parse(run(`JSON.stringify(${JSON.stringify([b0,b1,b2])}.map(n=>p.plans.filter(plan=>plan.w.w===n).length))`));
 assert.ok(counts.every(n=>n<=DAILY_EXPOSURE_CAP),'no word is shown more than three times while filling: '+counts);
 assert.ok(added<20,'filling stops when nothing useful is left');
+assert.ok(run('p.plans.filter(plan=>plan.challenge).length')<=6,'at most six challenge words a round');
 
-console.log('Learning optimization verified: overdue reviews first (oldest first) and fewer new words under a backlog, spare time on reviews with recall/choice by predicted success, 3-exposure cap, sentence scaffold that fades, weekly 7-day+ recall trend.');
+console.log('Learning optimization verified: overdue reviews first (oldest first) and fewer new words under a backlog, spare time on reviews with recall/choice by predicted success, 3-exposure cap, two+ challenge words above the estimate, sentence scaffold that fades, weekly 7-day+ recall trend.');

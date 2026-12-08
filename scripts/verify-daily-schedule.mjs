@@ -93,6 +93,8 @@ const learning=run(`JSON.stringify(WORDS.filter(w=>isLearningTarget(w)&&inTarget
 run(`for(const n of ${learning})c.words[n]={...c.words[n],seen:1,introducedAt:'${dateAfter(day,-3)}'};
  active.gradingQueue=[{word:${JSON.stringify(base[1])},status:'pending'}];
  active.results=active.results.filter(r=>!(r.word===${JSON.stringify(base[1])}&&r.masteryKind==='sentence'));`);
+// The first two spare items are challenge words above the current level.
+for(let i=0;i<2;i++){assert.equal(run('appendMasteryStep(active,3*60000,true)'),true);assert.ok(run('p.plans.at(-1).challenge===true'),'challenge words first')}
 const before=run('p.plans.length');
 assert.equal(run('appendMasteryStep(active,3*60000,true)'),true,'practice continues while a sentence is graded');
 const added=JSON.parse(run('JSON.stringify([p.plans.length,p.plans.at(-1).masteryKind,p.plans.at(-1).w.w,p.plans.at(-1).type])'));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {ABILITY_POLICY,ensureAbility,observeAbility,settleAbilityRound,expectedScore,answerScore,abilityGrade,calibrateTaskLevel} from '../lib/study-history.js';
+import {ABILITY_POLICY,ABILITY_START_REVISION,restartAbility,delayedEvidenceLevel,ensureAbility,observeAbility,settleAbilityRound,expectedScore,answerScore,abilityGrade,calibrateTaskLevel} from '../lib/study-history.js';
 import {predictedRecall,selectDailyTargets,wordDifficulty,realtimeTargetBand} from '../lib/learning-model.js';
 
 const day='2026-12-09';
@@ -22,6 +22,28 @@ assert.equal(ensureAbility(learner({difficulty:1.8}),day).theta,1.8,'a deliberat
 const capped=learner({studyHistory:struggling.studyHistory});calibrateTaskLevel(capped,'2026-12-08');
 assert.equal(capped.difficulty,2.9);assert.equal(ensureAbility(capped,day).theta,2.7);
 assert.equal(calibrateTaskLevel(capped,day),null,'the old cap no longer runs once the estimate exists');
+// Delayed first answers (a day or more after the word was last seen) are real
+// evidence: they may raise the start as well as lower it. Repeats after feedback
+// (seen the same day) and second answers of a day are ignored.
+const vocab=['갈등','근거','주장','가설','관점','비판','논리','추론','요약','분석','해석','설득','반론','타당','전제','사례','인과','대조','비유','함축','맥락','쟁점'];
+const delayed=(ok,total,band=4,kind='recognition',extra={})=>vocab.slice(0,total).map((w,i)=>({date:'2026-12-08',word:w,kind,success:i<ok,lagDays:9,band,...extra}));
+assert.equal(delayedEvidenceLevel(learner({learningEvidence:delayed(18,19)}),day),null,'fewer than 20 answers: no measurement');
+const high=learner({difficulty:3.8,learningEvidence:delayed(20,22)});
+assert.ok(ensureAbility(high,day).theta>=4.2,'many delayed correct answers on band-4 words raise the start');
+assert.equal(high.ability.start.revision,ABILITY_START_REVISION);
+const repeats=learner({difficulty:3.8,learningEvidence:delayed(22,22,4,'recognition',{lagDays:0})});
+assert.equal(ensureAbility(repeats,day).theta,3.8,'same-day repeats are not evidence');
+const twice=learner({difficulty:3.8,learningEvidence:[...delayed(0,22),...delayed(22,22).map(x=>({...x,lagDays:0}))]});
+assert.ok(ensureAbility(twice,day).theta<3.8,'only the first answer of a day counts');
+const low=learner({difficulty:2.4,learningEvidence:delayed(4,22,2)});
+assert.equal(ensureAbility(low,day).theta,2,'never below band 2 from answers');
+// An estimate started under the earlier rule restarts once from this evidence.
+const earlier=learner({difficulty:3.8,learningEvidence:delayed(20,22),ability:{policy:ABILITY_POLICY,theta:3.8,n:20,day,dayStart:3.8,closes:{[day]:3.8},start:{from:3.9}}});
+assert.equal(restartAbility(earlier,day),true);assert.ok(earlier.ability.theta>=4.2&&earlier.difficulty===earlier.ability.theta);
+assert.equal(earlier.ability.start.restartedFrom,3.8);
+assert.equal(restartAbility(earlier,day),false,'only once');
+const settled=learner({difficulty:3.8,learningEvidence:delayed(20,22),ability:{policy:ABILITY_POLICY,theta:3.8,n:90,day,dayStart:3.8,closes:{},start:{from:3.9}}});
+assert.equal(restartAbility(settled,day),true);assert.equal(settled.ability.theta,3.8,'an estimate with its own evidence is kept');
 // Nothing starts implicitly: a learner without an estimate keeps the old rules.
 assert.equal(observeAbility(learner(),word('갈등',3),first('mc_usage',1),day),null);
 
@@ -83,7 +105,8 @@ assert.ok(share(2.9)>=4&&share(3)===0||share(3)<=1,'2.9 mostly band 3, 3.0 band 
 // and rounds settle the grade through it.
 const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
 assert.ok(/if\(!c\.ability\)\{studyHistory\.ensureAbility\(c,today\(\)\);settledRecovery=true\}/.test(app));
+assert.ok(/if\(studyHistory\.restartAbility\(c,today\(\)\)\)settledRecovery=true/.test(app),'existing estimates restart once on account load');
 assert.ok(app.includes('studyHistory.observeAbility(child(),q.w,{...rec,firstToday,afterCard:!!q.needsCard},answerDay)'));
 assert.ok(app.includes('if(c.ability)return studyHistory.settleAbilityRound(c,results,day,options.lessonId);'));
 
-console.log('Ability model verified: start from recent accuracy (down only), first attempts of the day incl. reviews, guess-corrected choices, half credit with hints, symmetric step size, personal word difficulty, daily bounds, stable at ~80% success, parent/level resets, five-day grade, expected-success selection and smooth band mix.');
+console.log('Ability model verified: start from delayed first answers (up or down, ±1) else recent accuracy (down only), one-time restart, first attempts of the day incl. reviews, guess-corrected choices, half credit with hints, symmetric step size, personal word difficulty, daily bounds, stable at ~80% success, parent/level resets, five-day grade, expected-success selection and smooth band mix.');
