@@ -5,7 +5,7 @@ import {OFFLINE_ROWS} from '../lib/server/offline-bank-runtime.js';
 import {authoredQuestionValid} from '../lib/authored-policy.js';
 import {hydrateFromBank} from '../lib/question-bank.js';
 import {DELIVERY_POLICY,localSentenceQuestion} from '../lib/local-delivery.js';
-import {calibratedWord,diverseVocabulary,inTargetBand,isLearningTarget} from '../lib/learning-model.js';
+import {calibratedWord,diverseVocabulary,inTargetBand,isLearningTarget,earlyCheckDue,EARLY_CHECK_LIMIT,learningDay} from '../lib/learning-model.js';
 
 // A failed sentence must always have a reviewed multiple-choice bridge available.
 // Novel variants are preferred; exhausting history must never remove that bridge.
@@ -37,6 +37,22 @@ export function bundlePractice(payload,learner,account,entries=[],reserved=[]){
    if(fallback)pool.push(fallback);
   }
   const own=localSentenceQuestion({...common,type:'subjective_use'});if(own)pool.push(own);
+ }
+ // Words due for a 4-day check get a reviewed new-context choice, so the
+ // browser does not fall back to a plain definition choice.
+ const day=payload.plannedFor||learningDay(),rows=new Map(authoredCurriculum(account).map(r=>[r.word,r]));
+ const early=Object.entries(learner.words||{}).filter(([word,st])=>!seen.has(word)&&earlyCheckDue(st,day)?.kind==='d4'&&rows.has(word))
+  .sort(([,a],[,b])=>String(a.sentenceMastery.day).localeCompare(String(b.sentenceMastery.day))).slice(0,EARLY_CHECK_LIMIT+2);
+ for(const [word] of early){
+  const r=rows.get(word),w=calibratedWord({w:r.word,d:r.definition,band:r.band,cat:r.domain,source:'fixed'});
+  if(!isLearningTarget(w))continue;
+  for(const type of ['mc_context','mc_usage']){
+   const plan={id:'early:'+word+':'+type,w,type,stage:'bridge',firstLearning:false,needsCard:false,review:true,practiceOnly:true,taskDemand:'standard',supportLevel:0};
+   const held=[...reserved,...base,...pool];
+   const authored=authoredEntry({...plan,supportLevel:3},learner,account,held);
+   const trial={account,plans:[plan],ready:[]};
+   if(hydrateFromBank(trial,learner,[...(authored?[authored]:[]),...entries],held))pool.push(trial.ready[0][1]);
+  }
  }
  payload.practicePool=pool;payload.deliveryPolicy=DELIVERY_POLICY;
  return payload;
