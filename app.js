@@ -5,7 +5,7 @@ import * as studyHistory from './lib/study-history.js';
 import {READING_EXPOSURE_POLICY,readingPassageById,prepareReadingExposure,prepareGuidedReading,chooseGuidedReading,chooseSupplementalReading,recordedExposure} from './lib/reading-exposure.js';
 import {DAILY_POLICY,MINIMUM_STUDY_POLICY,MINIMUM_STUDY_MS,minimumStudyReached,buildDailyPlan,usageCompleted,usageLessonComplete,nextUsagePlan,applyPendingReviewPolicy,masteryWork,masteryChoiceQuestion,masteryChoiceValid,spacedMasteryRetries} from './lib/daily-practice.js';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
-import {copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,SENTENCE_MASTERY_POLICY,SENTENCE_MASTERY_SCHEDULE_REVISION,VOCABULARY_VARIETY_REVISION,diverseVocabulary,sentenceMasteryDue,sentenceMasterySchedule,scheduleSentenceMastery,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
+import {earlyCheckDue,recordEarlyCheck,EARLY_CHECK_LIMIT,spreadTie,copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,SENTENCE_MASTERY_POLICY,SENTENCE_MASTERY_SCHEDULE_REVISION,VOCABULARY_VARIETY_REVISION,diverseVocabulary,sentenceMasteryDue,sentenceMasterySchedule,scheduleSentenceMastery,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
 const SUPABASE_URL='https://qhqumfgbbsurgmlpyira.supabase.co';
 const SUPABASE_KEY='sb_publishable_c7R0cHF0-lY7D7MA9xJoog_x6BLpUMN';
 const AUTH_LOGIN_TIMEOUT_MS=12000;
@@ -1651,13 +1651,16 @@ function renderQuestion(savedHint=0){
  rememberQuestion(q);selectedOption=null;answerSource='typed';hintLevel=clamp(savedHint,0,(q.hints||[]).length);
  beginLearningWindow('question:'+session.lessonId+':'+current+':'+q.w.w);
  $('learnType').textContent=session.preparation.plans[current]?.minimumPractice?'보충 복습':STAGE_LABELS[q.stage]||(session.mode==='level'?'시작 수준 확인':session.mode==='review'?'집중 복습':'오늘의 학습');
- if($('learningPath'))$('learningPath').textContent=session.masteryPolicy?'객관식으로 다지기 → 마지막 문장 만들기':session.guidedPolicy===GUIDED_LEARNING_POLICY?'예정 복습 → 새 어휘 뜻과 쓰임 → 내 문장 → 연결 독해':studyHistory.isBreadthRound(session)&&!session.sentenceCyclePolicy
+ if($('learningPath'))$('learningPath').textContent=session.masteryPolicy?'떠올리기 → 문장 복습 → 새 어휘 → 문장 만들기':session.guidedPolicy===GUIDED_LEARNING_POLICY?'예정 복습 → 새 어휘 뜻과 쓰임 → 내 문장 → 연결 독해':studyHistory.isBreadthRound(session)&&!session.sentenceCyclePolicy
  ?'핵심 어휘 의미 확인 '+sessionUsageCount(session)+'/'+session.baseWords.length+'개 · 어휘 확장 독해 2문제 · 미숙달 어휘는 자동 복습'
  :session.completionPolicy===DAILY_POLICY?'문장 사용 확인 '+sessionUsageCount(session)+'/'+session.baseWords.length+'개 · 모두 확인할 때까지 연습'+submissionProgress(session):'';
  renderStudyClock();
  if($('finishEarly'))$('finishEarly').classList.toggle('hidden',session.results.length<1);
  $('counter').textContent=(session.roundNumber?session.roundNumber+'회차 · ':'')+(deliveredJob?'채점 결과 확인':(submittedQuestionCount(session.results)+1)+'번째 문제'); $('progressBar').style.width=Math.round((session.completionPolicy===DAILY_POLICY?sessionUsageCount(session)/Math.max(1,session.baseWords.length):current/session.target)*100)+'%';
  $('qTag').textContent=q.label; $('difficulty').textContent='출제 난이도 '+child().difficulty.toFixed(1)+' · 어휘 '+vocabularyBand(q.w)+'단계';
+ if(session.masteryPolicy&&session.preparation.plans[current]?.earlyCheck){
+  $('qTag').textContent=session.preparation.plans[current].earlyCheck==='d1'?'어제 익힌 어휘 떠올리기':'며칠 전 익힌 어휘 확인';
+ }
  if(session.masteryPolicy&&session.preparation.plans[current]?.masteryRecheck){
   $('qTag').textContent=sentenceMasterySchedule(child().words[q.w.w])?.stage==='month'?'한 달 뒤 문장 확인':'14일 뒤 문장 확인';
  }
@@ -1755,6 +1758,7 @@ function applyResult(q,result,feedback,normalized='',meta={}){
  const rec={rawAnswer:meta.rawAnswer??normalized,inputAtReveal:meta.inputAtReveal||'',submissionAction:meta.submissionAction||(meta.gradingJobId?'graded':'direct'),feedback:String(feedback||'').slice(0,800),copiedExample,gradingJobId:meta.gradingJobId||null,word:q.w.w,result,credit,type:q.type,band:q.w.band||3,contextSuccess,targetRecall,independent,practiceOnly,hintUsed,revealed,meaningUnknown:meta.meaningUnknown===true,signature:q.signature||'',remedial:!!q.remedial,answeredAt,studyDate:answerDay};
  if(minimumPractice)rec.minimumPractice=true;
  if(session.masteryPolicy&&assessmentPlan?.masteryKind)rec.masteryKind=assessmentPlan.masteryKind;
+ if(session.masteryPolicy&&assessmentPlan?.earlyCheck){rec.earlyCheck=assessmentPlan.earlyCheck;recordEarlyCheck(st,assessmentPlan.earlyCheck,credit>=1&&!hintUsed&&!revealed,answerDay)}
  if(assessmentPlan?.freshChoiceContext)rec.freshChoiceContext=true;
  // Due reviewed words count toward the assessment on their first unassisted
  // attempt, without being reintroduced or earning premature spaced mastery.
@@ -2587,6 +2591,7 @@ function practiceContent(q){
  const text=s=>String(s||'').normalize('NFKC').replace(/\s+/g,' ').trim();
  return JSON.stringify([text(q.q),text(q.ctx),(q.opts||[]).map(o=>text(o.t)).sort()]);
 }
+const MASTERY_DUE_SENTENCES=3;
 function masteryPlan(word,index,kind,extra={}){
  const writing=kind==='sentence';
  return {id:String(index),w:word,type:writing?'subjective_use':'mc_usage',stage:writing?'use':'bridge',
@@ -2637,17 +2642,43 @@ function prepareMasteryRound(p,learner){
   if(!candidate)throw new Error('이 어휘의 객관식 문제를 준비하고 있어요.');
   plans[i]=candidate.plan;ready.set(i,candidate.question);
  }
- for(const word of due.slice(0,Math.max(0,10-plans.filter(plan=>plan.review).length))){
+ const dueSentences=plans.filter(plan=>plan.masteryKind==='sentence').length;
+ for(const word of due.slice(0,Math.max(0,MASTERY_DUE_SENTENCES-dueSentences))){
   const plan=masteryPlan(word,plans.length+additions.length,'sentence',{masteryDeferred:true});
   ready.set(Number(plan.id),localPracticeQuestion(plan,learner));additions.push(plan);
  }
- p.plans=plans;p.ready=ready;p.practicePool=practicePool;p.append(additions);
+ // Daily order: short recall of recently finished words, due sentence reviews,
+ // then today's choices. Sentences for today's words follow by mastery, not time.
+ const taken=new Set([...plans,...additions].map(plan=>plan.w.w));
+ const early=[];
+ for(const word of earlyCheckWords(learner,day,taken)){
+  const check=earlyCheckDue(learner.words[word.w],day);
+  const base=masteryPlan(word,plans.length+additions.length+early.length,'early',{earlyCheck:check.kind,practiceOnly:true});
+  const item=check.type==='subjective_recall'
+   ?(()=>{const plan={...base,type:'subjective_recall',stage:'check'};const question=localPracticeQuestion(plan,learner,practicePool,[...ready.values()],p.account);return question?{plan:{...plan,type:question.type},question}:null})()
+   :chooseMasteryChoice(source,base,learner,true)||chooseMasteryChoice(source,base,learner);
+  if(item){early.push(item.plan);ready.set(Number(item.plan.id),item.question)}
+ }
+ const all=[...plans,...additions,...early].map((plan,index)=>({plan,question:ready.get(Number(plan.id??index))??ready.get(index)}));
+ const rank=plan=>plan.masteryKind==='early'?0:plan.masteryKind==='sentence'?1:2;
+ const ordered=all.filter(e=>e.question).sort((a,b)=>rank(a.plan)-rank(b.plan));
+ p.plans=[];p.jobs=[];p.ready=new Map();
+ const final=ordered.map(({plan},index)=>({...plan,id:String(index)}));
+ ordered.forEach(({question},index)=>p.ready.set(index,question));
+ p.practicePool=practicePool;p.append(final);p.baseCount=final.length;
  p.baseWords=[...p.baseWords.map(w=>replacements.get(w.w)||w),...additions.map(plan=>plan.w)];
  p.queue.length=0;
  p.notify();
 }
-function appendMasteryStep(active,elapsed){
+function earlyCheckWords(learner,day,taken=new Set()){
+ return WORDS.filter(w=>isLearningTarget(w)&&w.d?.trim()&&!taken.has(w.w)&&earlyCheckDue(learner.words[w.w],day))
+  .sort((a,b)=>(earlyCheckDue(learner.words[a.w],day).kind==='d1'?0:1)-(earlyCheckDue(learner.words[b.w],day).kind==='d1'?0:1)||
+   String(learner.words[a.w].sentenceMastery.day).localeCompare(String(learner.words[b.w].sentenceMastery.day))||spreadTie(day,a)-spreadTie(day,b))
+  .slice(0,EARLY_CHECK_LIMIT);
+}
+function appendMasteryStep(active,elapsed,whileGrading=false){
  const p=active.preparation,c=state.users[active.profile],work=masteryWork(active);
+ const grading=new Set((active.gradingQueue||[]).filter(j=>j.status!=='applied').map(j=>j.word));
  const catalog=new Map([...WORDS,...active.baseWords].map(w=>[w.w,w]));
  const add=({plan,question})=>{
   p.append([plan]);p.ready.set(Number(plan.id),question);active.target=p.plans.length;p.notify();
@@ -2686,7 +2717,7 @@ function appendMasteryStep(active,elapsed){
   const attempts=new Map();
   for(const plan of p.plans)if(plan.masteryKind==='choice')attempts.set(plan.w.w,(attempts.get(plan.w.w)||0)+1);
   const recent=new Set(active.results.filter(r=>!r.excludedFromVocabulary).slice(-2).map(r=>r.word));
-  const practiced=work.writing.filter(item=>!item.recheck&&!unresolved.has(item.word.w)&&(!unresolved.size||!recent.has(item.word.w)))
+  const practiced=work.writing.filter(item=>!item.recheck&&!unresolved.has(item.word.w)&&!grading.has(item.word.w)&&(!unresolved.size||!recent.has(item.word.w)))
    .sort((a,b)=>(attempts.get(a.word.w)||0)-(attempts.get(b.word.w)||0));
   for(const {word} of practiced){
    const plan=masteryPlan(word,p.plans.length,'choice',{practiceOnly:true});
@@ -2695,14 +2726,21 @@ function appendMasteryStep(active,elapsed){
   }
   return false;
  };
+ // A slow sentence grade must not leave the learner on a waiting screen:
+ // keep practising other learning-stage words until the result arrives.
+ if(whileGrading)return elapsed<studyHistory.ROUND_MAX_MS&&differentChoice();
  if(work.choice.length){
   const spaced=spacedMasteryRetries(active,work.choice);
   return retry(spaced.ready)||(spaced.waiting.length>0&&differentChoice())||retry(spaced.waiting);
  }
- const writingStarted=p.plans.some(plan=>plan.masteryKind==='sentence'&&!plan.masteryDeferred);
- if(!writingStarted&&elapsed<14*60*1000&&work.writing.length&&differentChoice())return true;
- const target=work.writing.find(item=>item.recheck)||work.writing[0];
- if(!target)return false;
+ // Sentences start once a word passed its choice, not after a fixed time. Two
+ // other items in between keep the sentence a real retrieval, not a copy.
+ const spaced=work.writing.filter(item=>item.recheck||spacedMasteryRetries(active,[item.word.w]).ready.length);
+ if(work.writing.length&&!spaced.length&&differentChoice())return true;
+ const target=spaced.find(item=>item.recheck)||spaced[0]||work.writing.find(item=>item.recheck)||work.writing[0];
+ // Everything finished before the 20-minute minimum: practise learning-stage
+ // vocabulary instead of adding new words.
+ if(!target)return elapsed<studyHistory.ROUND_MIN_MS&&differentChoice();
  const plan=masteryPlan(target.word,p.plans.length,'sentence',{masteryRecheck:target.recheck});
  const question=localPracticeQuestion(plan,c);
  if(!question)return false;
@@ -2865,7 +2903,7 @@ function finishStudyRoundBoundary(){
   ensureUsageContinuation(active);active.preparation.pump();
   if(current<active.target&&current<active.queue.length){show('learn');renderQuestion();return}
   if(status.pending){
-   if(continueWhileGrading(active)){show('learn');renderQuestion();return}
+   if(continueWhileGrading(active)||active.masteryPolicy&&appendMasteryStep(active,elapsed,true)){show('learn');renderQuestion();return}
    // Reuse the existing recoverable pending-grade screen, without allowing a
    // partial round to be called complete or counting server wait as study time.
    active.waitingForGradeResults=true;pauseLearningClock();checkpointSession();localSave();cloudSave();show('learn');
