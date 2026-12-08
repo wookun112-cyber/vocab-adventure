@@ -379,14 +379,23 @@ function exploration(c,profile=state.selected){
  return c.exploration;
 }
 const explorationLevel=xp=>1+Math.floor(xp/200);
-function rewardAnswer(q,independent){
+// Stars follow success: a correct choice earns 2, partial credit 1, and an
+// independent correct sentence 5. Wrong or unknown answers earn nothing and do
+// not use up the daily reward slots that later sentences need.
+function answerStars(q,credit,independent){
+ if(!(Number(credit)>0))return 0;
+ if(Number(credit)<1)return 1;
+ return q?.type==='subjective_use'&&independent?5:2;
+}
+function rewardAnswer(q,independent,credit=1){
  if(!authUser||!session?.lessonId||session.account!==authUser.id||session.profile!==state.selected)return 0;
  const game=exploration(child()),date=today(),day=game.days[date]||(game.days[date]={keys:[],bonus:false});
  const key=session.lessonId+':'+session.results.length;
  // Same question across lessons on one day counts once; resuming also counts once.
  const passage=q.signature||[q.w.w,q.type,q.ctx,q.q].join('|');
+ const stars=answerStars(q,credit,independent);if(!stars)return 0;
  if(day.keys.length>=30||day.keys.some(x=>x.key===key||x.passage===passage))return 0;
- const xp=5+(independent?3:0);day.keys.push({key,passage});game.xp+=xp;const wardrobe=customization(child());wardrobe.balance+=2;wardrobe.earned+=2;
+ const xp=5+(independent?3:0);day.keys.push({key,passage,stars});game.xp+=xp;const wardrobe=customization(child());wardrobe.balance+=stars;wardrobe.earned+=stars;
  for(const old of Object.keys(game.days).sort().slice(0,-60))delete game.days[old];
  return xp;
 }
@@ -1760,7 +1769,7 @@ function applyResult(q,result,feedback,normalized='',meta={}){
  if(session.guidedPolicy===GUIDED_LEARNING_POLICY)st.guidedRecall=true;
  else applyCorrectCooldown(st,rec,answerDay);
  if(protectedProgress)Object.assign(st,protectedProgress);
- rec.xp=minimumPractice||delayed?0:rewardAnswer(q,independent);rec.stars=rec.xp?2:0;
+ rec.xp=minimumPractice||delayed?0:rewardAnswer(q,independent,credit);rec.stars=rec.xp?answerStars(q,credit,independent):0;
  session.results.push(rec);
  if(rec.gradingJobId&&child().ungradedSubmissions?.some(job=>job.id===rec.gradingJobId))
   child().ungradedSubmissions=child().ungradedSubmissions.filter(job=>job.id!==rec.gradingJobId);
@@ -2389,7 +2398,7 @@ function renderRoundCompletion(learner,prefix){
  if(!done.length){$(prefix+'Detail').textContent='';return true}
  const latest=done[0];
  $(prefix+'Title').textContent=latest.reason==='grading_pending'?'미채점 답안이 보관된 회차가 있어요':latest.reason==='time_limit'?'오늘 학습 25분 종료 · 미숙달 어휘는 다음 회차에서 복습':'오늘 학습을 완료 하였습니다';
- $(prefix+'Detail').textContent='오늘 '+done.length+'회차 종료 · '+latest.number+'회차 · 오늘 총 '+studyHistory.formatStudyTime(studyHistory.dailyStudyTime(learner,learner.activeLesson))+' · 다음 회차도 시작할 수 있어요.';
+ $(prefix+'Detail').textContent='오늘 끝낸 회차 '+done.length+'개 (최근: '+latest.number+'회차) · 오늘 총 '+studyHistory.formatStudyTime(studyHistory.dailyStudyTime(learner,learner.activeLesson))+' · 다음 회차도 시작할 수 있어요.';
  return true;
 }
 
@@ -3129,7 +3138,7 @@ function renderVocabularyOverview(){
  $('vocabularyResultCount').textContent=ready?(filtered.length?'조건에 맞는 '+filtered.length.toLocaleString()+'개 · '+(start+1)+'~'+(start+visible.length)+'번째':'조건에 맞는 단어가 없어요.'):(index.error?'목록을 다시 불러와 주세요.':'목록을 불러오면 단어가 표시됩니다.');
  $('vocabularyWords').innerHTML=visible.map(w=>{
   const p=vocabularyProgress(w,c),st=c.words?.[w.w]||{};
-  return `<details class="vocabulary-entry"><summary><span class="vocabulary-word-name"><strong>${escapeHtml(w.w)}</strong><small>${w.band}단계</small></span><span class="vocabulary-progress ${p.status}">${p.label}</span></summary><div class="vocabulary-definition"><p>${escapeHtml(w.d)}</p><small>${escapeHtml(w.cat||'어휘')} · 난이도 ${w.band}단계</small>${p.studied&&st.nextReviewAt?`<small>다음 복습 ${escapeHtml(st.nextReviewAt)}</small>`:''}</div></details>`;
+  return `<details class="vocabulary-entry"><summary><span class="vocabulary-word-name"><strong>${escapeHtml(w.w)}</strong><small>${w.band}단계</small></span><span class="vocabulary-progress ${p.status}">${p.label}</span></summary><div class="vocabulary-definition"><p>${escapeHtml(w.d)}</p><small>${escapeHtml(w.cat||'어휘')} · 난이도 ${w.band}단계</small>${p.studied&&st.nextReviewAt?`<small>다음 복습 ${escapeHtml(reviewDueLabel(st.nextReviewAt))}</small>`:''}</div></details>`;
  }).join('');
  $('vocabularyPages').innerHTML=ready&&filtered.length?`<button class="ghost" data-vocabulary-page="-1"${vocabularyFilter.page===0?' disabled':''}>이전</button><small>${vocabularyFilter.page+1} / ${pages}페이지</small><button class="ghost" data-vocabulary-page="1"${vocabularyFilter.page>=pages-1?' disabled':''}>다음</button>`:'';
 }
@@ -3156,6 +3165,9 @@ function renderStudyHistory(profile){
  if($('studyHistoryPrev'))$('studyHistoryPrev').onclick=()=>{reportHistoryPage--;renderStudyHistory(profile)};
  if($('studyHistoryNext'))$('studyHistoryNext').onclick=()=>{reportHistoryPage++;renderStudyHistory(profile)};
 }
+// A due date on or before today means the word is waiting for review now;
+// showing that past date as the "next" review reads like a missed schedule.
+function reviewDueLabel(date){if(!date)return '곧 확인';return String(date)<=today()?'지금 복습할 차례':String(date)}
 function renderReport(){
  const reportId=['ayoung','inseong','test'].includes(reportProfile)?reportProfile:(['ayoung','inseong','test'].includes(state.selected)?state.selected:'ayoung');reportProfile=reportId;
  const c=state.users[reportId],stats=summarizeEvidence(c),budget=guidedStudyBudget(c),studied=WORDS.filter(w=>isLearningTarget(w.w,w.cat,w.band)&&((c.words[w.w]?.seen||0)>0||c.words[w.w]?.introducedAt));
@@ -3191,7 +3203,7 @@ function renderReport(){
  <div class="evidence-card"><span>상위 단계 도전</span><strong>${hasPromotion?assessment.upperCorrect+'/'+assessment.upperAttempts+'개':'새 기록 대기'}</strong><small>3개 이상 도전 · 2개 이상 성공</small></div>
  <div class="evidence-card"><span>현재 장기 등급</span><strong>${stableBaselineLevel(c).toFixed(1)}</strong><small>하루 +0.3 · 특별 조건 최대 +0.4</small></div>
  </div><p class="muted">${escapeHtml(nextPromotion)} ${hasPromotion?'평가일 '+escapeHtml(assessment.date||'')+' · '+escapeHtml(assessment.reason||''):''}</p>
- <p class="muted">70%대부터 상위 단계 통과 시 승급을 고려하고, 80% 이상에서는 적극적으로 올려요. 상위 단계에서 몇 문제를 틀렸다고 바로 장기 등급을 낮추지 않으며 7일·30일 복습도 유지합니다.</p></div>
+ <p class="muted">70%대부터 상위 단계 통과 시 승급을 고려하고, 80% 이상에서는 적극적으로 올려요. 상위 단계에서 몇 문제를 틀렸다고 바로 장기 등급을 낮추지 않으며 14일 뒤·한 달 뒤 문장 복습도 유지합니다.</p></div>
  <div class="card"><h3>처음 보는 연결 지문</h3><p class="muted">${readingAnswered?'최근 첫 풀이 '+readingCorrect+'/'+readingAnswered+'문제 · '+Math.round(readingCorrect/readingAnswered*100)+'%':'처음 보는 연결 지문을 풀면 결과가 여기에 표시돼요.'}</p></div>
  <div class="card"><h3>새 문맥 첫 시도 정답률</h3><p class="muted">${freshContext.attempts?Math.round(freshContext.correct/freshContext.attempts*100)+'% · 정답 '+freshContext.correct+' / '+freshContext.attempts+'문제 (최근 5회차)':'새 문맥 문제를 풀면 결과가 기록돼요.'}</p></div>
  <div class="card"><h3>교과서 어휘 지연 회상</h3><p class="muted">${textbookChecks.attempts?textbookChecks.success+'/'+textbookChecks.attempts+'회 · '+Math.round(textbookChecks.success/textbookChecks.attempts*100)+'%':'예정 복습에서 직접 답하면 결과가 여기에 표시돼요.'}</p></div>
@@ -3199,7 +3211,7 @@ function renderReport(){
   <div class="card"><div class="eyebrow">맞히는 방식과 기억을 따로 확인</div><h3>어휘 학습의 네 가지 모습</h3><div class="evidence-grid">${metric('보기로 알아보기',stats.recognition,'첫 답 기준')}${metric('다른 날 직접 회상',stats.recall,'보기·힌트 없이')}${metric('문맥에서 뜻 고르기',stats.transfer,'첫 답 기준')}${metric('내 문장에 사용',stats.use,'목표어를 보여준 사용 활동')}</div></div>
  <div class="card"><h3>시간이 지나도 기억하나요?</h3><div class="evidence-grid">${metric('7일 이상 뒤 회상',stats.retention7,'마지막 노출 후 7~29일')}${metric('30일 이상 뒤 회상',stats.retention30,'마지막 노출 후 30일 이상')}</div><p class="muted">장기 확인은 3일 이상 직접 회상, 7일 이상 뒤 성공, 내 문장 사용을 모두 확인한 단어예요. 지연 회상은 전날까지 본 단어를 보기 없이 직접 답한 성과예요.</p></div>
  <div class="card"><h3>오늘의 적정 분량</h3><p>새 어휘 최대 ${budget.newCount}개 남음 · 일반 복습 ${budget.due}개 · 교과서 복습 ${budget.textbookDue}개</p><p class="muted">예정 분량을 먼저 풀고, 실제 학습 20분까지 이미 배운 어휘를 복습해요.</p><small class="muted">최근 학습 시간: ${c.sessions[0]?.activeMinutes!=null?c.sessions[0].activeMinutes+'분':'개편 후 기록 대기'}</small></div>
- <div class="card"><h3>다음 우선순위</h3><div class="list">${weak.length?weak.map(w=>`<div class="item"><strong>${escapeHtml(w.w)}</strong> <small>${escapeHtml(w.d)} · 다음 복습 ${escapeHtml(c.words[w.w].nextReviewAt||'곧 확인')}</small></div>`).join(''):'<p class="muted">학습 기록이 쌓이면 개인별 복습을 안내해요.</p>'}</div></div>
+ <div class="card"><h3>다음 우선순위</h3><div class="list">${weak.length?weak.map(w=>`<div class="item"><strong>${escapeHtml(w.w)}</strong> <small>${escapeHtml(w.d)} · 다음 복습 ${escapeHtml(reviewDueLabel(c.words[w.w].nextReviewAt))}</small></div>`).join(''):'<p class="muted">학습 기록이 쌓이면 개인별 복습을 안내해요.</p>'}</div></div>
  <div class="card"><h3>학습 중 난이도 조정</h3><p>${escapeHtml(levelAdjustmentLabel(c)||'다음 학습을 마치면 이 회차의 등급 변화를 보여 드려요.')}</p><p class="muted">출제 난이도는 70%대부터 상위 문제 도전을 늘리고, 80% 이상은 적극적으로 조정해요. 장기 등급은 서로 다른 어휘 6개 이상의 첫 시도 평가와 상위 단계 3개 중 2개 성공 등을 확인한 뒤 일반적으로 하루 최대 +0.3, 뛰어난 근거가 있으면 최대 +0.4 올립니다. 서로 다른 어휘 3개를 평가할 때마다 다음 출제 난이도를 조정해요. 객관식만 맞히거나 해설을 보고 반복한 정답은 승급 근거로 충분하지 않아요. 서로 다른 어휘 3개에서 뜻 이해의 어려움이 확인되면 0.2~0.3씩 낮추고, 문장 구성의 어려움은 그 단어의 연습을 보강합니다. 현재 문제와 이미 공부한 목표 단어는 유지하고, 아직 배우지 않은 다음 어휘부터 새 수준을 적용해요. 순위 등급은 학습을 마칠 때 확정하며 실시간 변화를 두 번 더하지 않습니다. 이 등급은 게임용 학습 추정값이며 공인 어휘력 점수나 실제 학년 점수가 아닙니다.</p></div>`;
 }
 
@@ -3335,6 +3347,8 @@ $('customizationShop')?.addEventListener('click',e=>{const b=e.target.closest('b
 $('characterGrid')?.addEventListener('click',e=>{const button=e.target.closest('[data-character]');if(button)selectCharacter(button.dataset.character)});
 $('installBtn').onclick=async()=>{if(deferredPrompt){deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null}else alert('브라우저 메뉴에서 “앱 설치” 또는 “홈 화면에 추가”를 눌러주세요.')};
 document.querySelectorAll('[data-profile]').forEach(b=>b.onclick=()=>{pauseLearningClock();checkpointSession();if(session?.preparation)session.preparation.cancel();session=null;state.selected=b.dataset.profile;setStudyStartStatus();localSave();cloudSave();renderAll();show('home');warmDailyQuestions()});
+// The report follows the learner just chosen on the home screen.
+document.querySelectorAll('[data-profile]').forEach(b=>b.addEventListener('click',()=>{reportProfile=null},true));
 document.querySelectorAll('[data-report-profile]').forEach(b=>b.onclick=()=>{reportProfile=b.dataset.reportProfile;reportHistoryPage=0;renderReport()});
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
 document.querySelectorAll('[data-wordbook-view]').forEach(b=>b.onclick=()=>{wordbookView=b.dataset.wordbookView;renderWordbook();if(wordbookView==='levels')loadVocabularyIndex()});

@@ -4,7 +4,7 @@ import {bundlePractice} from '../api/practice-pool.js';
 import {authoredCurriculum} from '../api/authored-bank.js';
 import {calibratedWord} from '../lib/learning-model.js';
 import {localPracticeQuestion} from '../lib/local-delivery.js';
-import {varyDistractors,weakDistractor,DISTRACTOR_VARIETY_POLICY} from '../lib/distractor-variety.js';
+import {varyDistractors,weakDistractor,levelWordOptions,DISTRACTOR_VARIETY_POLICY} from '../lib/distractor-variety.js';
 
 const rows=authoredCurriculum(AUTHORED_OWNER);
 const word=name=>{const r=rows.find(x=>x.word===name);assert.ok(r,name);return calibratedWord({w:r.word,d:r.definition,band:r.band,cat:r.domain,source:'fixed'})};
@@ -95,6 +95,20 @@ assert.ok(weakAfter<=weakBefore,'weak "~만" options do not increase');
   for(const o of after.opts.filter(o=>!o.ok&&!q.opts.some(x=>x.t===o.t)))spentScenes.has(clean(o.t))?fromSpent++:fromFresh++;
  }
  assert.ok(fromFresh>fromSpent,`unseen scenes come first (${fromFresh} fresh, ${fromSpent} answered)`);
+}
+
+// Reading passages: unrelated first-grade options are swapped for words near
+// the target's band; same-field confusables and the target stay.
+{
+ const catalog=rows.map(r=>calibratedWord({w:r.word,d:r.definition,band:r.band,cat:r.domain,source:'fixed'}));
+ const ledger=catalog.find(w=>w.w==='가계부');
+ if(ledger){
+  const swapped=levelWordOptions(ledger,['연필','상자','수건','문'],catalog,{context:'이번 달 집에 들어온 돈과 나간 돈을 모아 적은 장부예요.',seed:'r'});
+  assert.equal(swapped.length,4);assert.equal(new Set(swapped).size,4);
+  for(const t of swapped){const w=catalog.find(x=>x.w===t);assert.ok(w&&Math.abs(w.band-ledger.band)<=1,'reading options match the target band');assert.ok(!ledger.d.includes(t),'words from the target meaning are not options')}
+ }
+ const conflict=catalog.find(w=>w.w==='갈등');
+ if(conflict)assert.deepEqual(levelWordOptions(conflict,['우정','양보','배려심','애정'],catalog,{seed:'r'}),['우정','양보','배려심','애정'],'same-field confusables stay');
 }
 
 // Non-choice questions and missing sources are left untouched.

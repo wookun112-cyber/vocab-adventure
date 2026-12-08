@@ -24,6 +24,15 @@ export const choiceFeedbackStats=Object.freeze(enrichChoiceReasons(rows));
 const feedbackRows=[...originalRows,...supplementalRows,...levelFourRows,...levelFiveSixRows,...levelNineRows];
 const feedbackLexicon=new Map();for(const row of feedbackRows)if(!feedbackLexicon.has(row.word))feedbackLexicon.set(row.word,row.definition);
 const enrichedRows=new WeakSet();
+// Hints must point at material the learner can see: scene questions have no
+// passage, so they get the word's field and then its meaning to compare with.
+const topicParticle=word=>{const c=String(word||'').at(-1)?.charCodeAt(0)-0xac00;return c>=0&&c<=11171&&c%28?'은':'는'};
+export function choiceHints(type,row,context=''){
+ const meaning=String(row.definition||'').trim(),field=row.domain?`‘${row.word}’${topicParticle(row.word)} ${row.domain} 분야에서 쓰는 말이에요. `:'';
+ if(type==='mc_usage')return [field+'각 보기가 무엇을 하는 장면인지 한 줄로 말해 보세요.',`‘${row.word}’의 뜻풀이: ${meaning} 이 뜻이 그대로 드러나는 장면을 고르세요.`];
+ if(type==='mc_context'&&String(context).trim())return ['지문에서 무슨 일이 일어나는지 설명하는 말을 찾아보세요.',`이 글에 필요한 뜻풀이: ${meaning} 이 뜻을 가진 낱말을 고르세요.`];
+ return [String(context).trim()?'지문에서 중요한 뜻을 찾아보세요.':'뜻 설명을 천천히 다시 읽어 보세요.','보기나 뜻 설명이 상황에 맞는지 다시 읽어 보세요.'];
+}
 function ensureRowFeedback(row){if(!enrichedRows.has(row)){enrichBankWideReasons([row],feedbackLexicon);enrichedRows.add(row);}}
 // Preserve introspection without eagerly generating every historical explanation.
 export const bankWideFeedbackStats=Object.freeze({lazy:true,registeredRows:feedbackRows.length});
@@ -59,7 +68,7 @@ function rawFromSlot(row,q,item){
  const prompt=own?task.prompt:(recall&&clue!==q.prompt?[clue,q.prompt].join('\n'):q.prompt);
  return {id:String(item.id),targetMeaning:row.definition,type:q.type,prompt,context:ctx,showTarget:own||q.type==='mc_usage',options,
   answerForm:row.word,acceptedAnswers:own?[]:(q.acceptedAnswers||[]).map(x=>typeof x==='string'?{text:x,credit:1,targetRecall:targetRecallAnswer(row,q,x),rationale:'작성 은행의 인정 답안'}:x),
-  hints:own?task.hints:['지문에서 중요한 뜻을 찾아보세요.','보기나 뜻 설명이 상황에 맞는지 다시 읽어 보세요.'],feedbackCorrect:q.explanation||'',signature:revision+':'+row.word+':'+q.slot,
+  hints:own?task.hints:choiceHints(q.type,row,ctx),feedbackCorrect:q.explanation||'',signature:revision+':'+row.word+':'+q.slot,
   learningCard:item.needsCard&&!own?{definition:row.definition,example:row.example||'',nonExample:'비슷한 말이라도 핵심 뜻이 다르면 이 단어를 쓰지 않아요.',structureNote:row.contrast||''}:null,
   authored:{revision,owner:AUTHORED_OWNER,word:row.word,slot:q.slot,band:effective.band,sourceBand:row.band},
   semanticGraderRequired:own,allowNaturalDerivations:q.grading?.allowNaturalDerivations||[],

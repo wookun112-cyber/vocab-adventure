@@ -6,6 +6,7 @@ import {makePreparedPlan,learnerSnapshot,generationItems,browserQuestion,passage
 import {hydrateFromBank,withReservedHistory,bankCompatible} from '../lib/question-bank.js';
 import {authoredCurriculum,authoredEntry,authoredQuestion,authoredAvailability} from './authored-bank.js';
 import {chooseGuidedReading} from '../lib/reading-exposure.js';
+import {levelWordOptions} from '../lib/distractor-variety.js';
 import {AUTHORED_REVISION} from '../lib/authored-policy.js';
 import {sentenceUseQuestion,sentenceUseQuestionValid} from '../lib/sentence-use-template.js';
 import {bundlePractice,bundleSupplementalChoices} from './practice-pool.js';
@@ -36,6 +37,11 @@ export function reviewSupply(job,curriculum){
  }
  return supply;
 }
+let readingWords=null;
+function readingCatalog(account){
+ if(!readingWords||readingWords.account!==account)readingWords={account,words:authoredCurriculum(account).map(r=>calibratedWord({w:r.word,d:r.definition,band:r.band,cat:r.domain,source:'fixed'}))};
+ return readingWords.words;
+}
 function matchedReading(payload,learner,account){
  const seen=Object.fromEntries([...(learner.readingSeen||[]),...(learner.sessions||[]).map(s=>s.readingPassage).filter(Boolean)].map(id=>[id,true]));
  const words=payload.baseWords||[],standalone=chooseGuidedReading(words,seen,payload.snapshot);
@@ -52,7 +58,7 @@ function matchedReading(payload,learner,account){
    const id='reading:'+keys[0];
    if(passage.length<20||passage.length>540||passage.includes(w.w)||!keys.length||seen[id]||keys.some(key=>used.has(key)))continue;
    if(q.options.filter(o=>o.correct).length!==1||q.options.find(o=>o.correct)?.text!==w.w)continue;
-   const options=q.options.filter(o=>!o.correct).map(o=>o.text);
+   const options=levelWordOptions(w,q.options.filter(o=>!o.correct).map(o=>o.text),readingCatalog(account),{context:passage,seed:keys[0]});
    const correct=(Number.parseInt(keys[0].slice(0,6),16)+variant)%(options.length+1);
    options.splice(correct,0,w.w);
    return {id,topic:'교과 어휘 · 문맥에서 뜻 찾기',words:[],passage,
