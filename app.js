@@ -563,6 +563,7 @@ async function cloudLoad(account=authUser?.id,epoch=authEpoch,options={}){
  // Start the ability estimate once, from the level recent answers were given
  // at and how often they were right.
  if(!session)for(const c of Object.values(state.users))if(!c.ability){studyHistory.ensureAbility(c,today());settledRecovery=true}
+ if(!session)for(const c of Object.values(state.users))if(studyHistory.restartAbility(c,today()))settledRecovery=true;
  localSave();
  let flushed=true;
  if(!data?.state||recovered||settledRecovery){
@@ -1684,6 +1685,9 @@ function renderQuestion(savedHint=0){
  if(session.masteryPolicy&&session.preparation.plans[current]?.earlyCheck){
   $('qTag').textContent=session.preparation.plans[current].earlyCheck==='d1'?'어제 익힌 어휘 떠올리기':'며칠 전 익힌 어휘 확인';
  }
+ if(session.masteryPolicy&&session.preparation.plans[current]?.challenge){
+  $('qTag').textContent='도전 어휘 · 처음 보는 어려운 낱말';
+ }
  if(session.masteryPolicy&&session.preparation.plans[current]?.backlogReview){
   $('qTag').textContent='오래 못 본 어휘 다시 떠올리기';
  }
@@ -2709,7 +2713,7 @@ function prepareMasteryRound(p,learner){
  p.queue.length=0;
  p.notify();
 }
-const BACKLOG_RECALL_OFFSET=.3,BACKLOG_RECALL_MIN=.6;
+const BACKLOG_RECALL_OFFSET=.3,BACKLOG_RECALL_MIN=.6,CHALLENGE_MIN=2,CHALLENGE_EVERY=4,CHALLENGE_MAX=6,CHALLENGE_ABOVE=[.5,1.2];
 function earlyCheckWords(learner,day,taken=new Set()){
  return WORDS.filter(w=>isLearningTarget(w)&&w.d?.trim()&&!taken.has(w.w)&&earlyCheckDue(learner.words[w.w],day))
   .sort((a,b)=>(earlyCheckDue(learner.words[a.w],day).kind==='d1'?0:1)-(earlyCheckDue(learner.words[b.w],day).kind==='d1'?0:1)||
@@ -2750,8 +2754,28 @@ function appendMasteryStep(active,elapsed,whileGrading=false){
   }
   return false;
  };
+ // Challenge words: unseen vocabulary 0.5–1.2 above the current estimate, as
+ // a choice, so the estimate can rise even on days of mostly review. Two per
+ // round, then one in every four spare-time items, at most six.
+ const fills=p.plans.filter(plan=>plan.backlogReview||plan.challenge||plan.practiceOnly&&plan.masteryKind==='choice').length;
+ const challenges=p.plans.filter(plan=>plan.challenge).length;
+ const challengeStep=()=>{
+  if(challenges>=CHALLENGE_MAX||challenges>=CHALLENGE_MIN&&fills%CHALLENGE_EVERY!==CHALLENGE_EVERY-1)return false;
+  const used=new Set(p.plans.map(plan=>plan.w.w)),level=Number(c.difficulty)||2;
+  const eligible=WORDS.filter(word=>{
+   const st=c.words[word.w],b=wordDifficulty(c,word);
+   return !used.has(word.w)&&word.d?.trim()&&isLearningTarget(word)&&!st?.seen&&!st?.introducedAt&&b>=level+CHALLENGE_ABOVE[0]&&b<=level+CHALLENGE_ABOVE[1];
+  });
+  const preceding=p.plans.map(plan=>plan.w);
+  for(const word of diverseVocabulary(eligible,c,12,preceding,active.lessonId+':challenge')){
+   const plan=masteryPlan(word,p.plans.length,'choice',{challenge:true,masteryExtra:true});
+   const candidate=chooseMasteryChoice(p,plan,c);
+   if(candidate){add(candidate);return true}
+  }
+  return false;
+ };
  const differentChoice=()=>{
-  if(backlogStep())return true;
+  if(challengeStep()||backlogStep())return true;
   const used=new Set(p.plans.map(plan=>plan.w.w));
   const unresolved=new Set(work.choice);
   const eligible=WORDS.filter(word=>{
@@ -3304,7 +3328,7 @@ function renderReport(){
  <div class="evidence-card"><span>최근 회차 첫 시도</span><strong>${c.lastLevelAdjustment?.policy===studyHistory.ABILITY_POLICY&&c.lastLevelAdjustment.samples?c.lastLevelAdjustment.score+'%':'기록 대기'}</strong><small>${c.lastLevelAdjustment?.policy===studyHistory.ABILITY_POLICY&&c.lastLevelAdjustment.samples?'예상 '+c.lastLevelAdjustment.expected+'% · '+c.lastLevelAdjustment.samples+'개':'회차를 마치면 표시돼요'}</small></div>
  <div class="evidence-card"><span>장기 등급</span><strong>${Number(c.leagueLevel??c.ability.theta).toFixed(1)}</strong><small>최근 5학습일 실력 평균</small></div>
  <div class="evidence-card"><span>전체 채점 정답률</span><strong>${lastDay?.accuracy==null?'기록 대기':lastDay.accuracy+'%'}</strong><small>반복·도움 학습 포함</small></div>
- </div>${c.ability.start?`<p class="muted">${escapeHtml(c.ability.start.day+' 새 실력 추정 시작: 그때 출제 난이도 '+Number(c.ability.start.from).toFixed(1)+(c.ability.start.accuracy==null?'':', 최근 정답률 '+c.ability.start.accuracy+'%')+'를 반영해 시작했어요.')}</p>`:''}
+ </div>${c.ability.start?`<p class="muted">${escapeHtml(c.ability.start.day+' 새 실력 추정 시작: 그때 출제 난이도 '+Number(c.ability.start.from).toFixed(1)+(c.ability.start.evidence?', 하루 이상 지난 어휘의 그날 첫 답 '+c.ability.start.evidence+'개(정답 '+c.ability.start.evidenceSuccess+'%)':c.ability.start.accuracy==null?'':', 최근 정답률 '+c.ability.start.accuracy+'%')+'를 반영해 시작했어요.'+(c.ability.start.restartedFrom!=null?' (이전 시작값 '+Number(c.ability.start.restartedFrom).toFixed(1)+'에서 다시 맞춤)':''))}</p>`:''}
  <p class="muted">그날 각 어휘를 처음 푼 답마다 예상 정답률과 비교해 실력을 올리거나 같은 크기로 내려요. 출제는 예상 정답률이 약 78%인 어휘를 우선 골라요. 14일 뒤·한 달 뒤 문장 복습 일정은 실력 추정과 상관없이 유지합니다.</p></div>`:`<div class="card"><h3>승급 평가 · 최근 학습</h3><div class="evidence-grid">
  <div class="evidence-card"><span>전체 채점 정답률</span><strong>${lastDay?.accuracy==null?'기록 대기':lastDay.accuracy+'%'}</strong><small>반복·도움 학습 포함</small></div>
  <div class="evidence-card"><span>독립 평가 정답률</span><strong>${hasPromotion?firstScore+'%':'새 기록 대기'}</strong><small>${hasPromotion?assessment.independentlyCorrect+'/'+assessment.samples+'개 · 첫 평가 어휘':'이후 완료하는 학습부터 계산'}</small></div>
