@@ -540,6 +540,8 @@ async function cloudLoad(account=authUser?.id,epoch=authEpoch,options={}){
  const recovered=mergeLearnerCheckpoints();
  let settledRecovery=false;
  if(!session)for(const c of Object.values(state.users))settledRecovery=settleReachedStudyDays(c.activeLesson)||settledRecovery;
+ // Bring an over-hard task level back to what recent answers support.
+ if(!session)for(const c of Object.values(state.users))settledRecovery=!!studyHistory.calibrateTaskLevel(c,today())||settledRecovery;
  localSave();
  let flushed=true;
  if(!data?.state||recovered||settledRecovery){
@@ -1437,7 +1439,7 @@ function settleTimeLimitedSession(active=session,day=today()){
  if((c.lastStudyDate||c.lastDate)!==day&&!c.sessions.some(row=>row.date===day)){c.learningDays=(c.learningDays||0)+1;c.lastStudyDate=[c.lastStudyDate||c.lastDate||'',day].sort().at(-1)}
  // Settle earned ability, never manufacture word mastery or a completion bonus.
  if(active.adaptation)active.adaptation.startLeague=Number(c.leagueLevel??c.difficulty);
- if(!(c.levelAdjustmentHistory||[]).some(row=>row.date>day))updateLearningLevels(c,r,day,{lessonId:id,active});
+ if(!(c.levelAdjustmentHistory||[]).some(row=>row.date>day)){updateLearningLevels(c,r,day,{lessonId:id,active});studyHistory.calibrateTaskLevel(c,day)}
  c.sessions.unshift({lessonId:id,sourceLessonId:active.lessonId,date:day,mode:active.mode,status:'time_limit',
   score:r.length?Math.round(r.reduce((sum,x)=>sum+(x.credit??resultCredit(x.result)),0)/r.length*100):null,
   total:r.length,good:r.filter(x=>x.credit>=1).length,wrong:r.filter(x=>x.credit===0).length,
@@ -2957,7 +2959,7 @@ function completeStudyRound(reason='completed'){
  recordStudyCheckpoint(active,true);active.completed=true;
  const r=active.results.filter(isVocabularyResult),total=r.length,good=r.filter(x=>x.credit>=1).length,wrong=r.filter(x=>x.credit===0).length;
  if((c.lastStudyDate||c.lastDate)!==today()){c.learningDays++;c.lastStudyDate=today()}
- c.lastDate=today();updateLearningLevels(c,r,today(),{lessonId:active.lessonId,active});
+ c.lastDate=today();updateLearningLevels(c,r,today(),{lessonId:active.lessonId,active});studyHistory.calibrateTaskLevel(c,today());
  const readingAnswers=[active.readingPractice,...(active.supplementalReadings||[])].flatMap(p=>p?.answers||[]);
  const contextual=r.filter(result=>result.freshChoiceContext);
  const freshReading=[active.readingPractice,...(active.supplementalReadings||[])].filter(p=>p?.firstExposure).flatMap(p=>p.answers||[]);
@@ -3011,7 +3013,7 @@ function finishSession(){
  if(session.mode!=='level'){
    if((c.lastStudyDate||c.lastDate)!==today()){c.learningDays++;c.lastStudyDate=today()}
    if(session.mode==='daily'&&session.results.length>=session.target&&session.introDone)c.lastDate=today();
-   updateLearningLevels(c,r,today(),{lessonId:session.lessonId,active:session});
+   updateLearningLevels(c,r,today(),{lessonId:session.lessonId,active:session});studyHistory.calibrateTaskLevel(c,today());
    c.sessions.unshift({lessonId:session.lessonId,date:today(),mode:session.mode,score,total,good,wrong,skipped,difficulty:c.difficulty,model:session.model,activeMinutes:Math.round(activeTime()/6000)/10,recognition:r.filter(x=>x.type.startsWith('mc_')).length,recall:r.filter(x=>x.evidence?.kind==='recall').length,use:r.filter(x=>x.evidence?.kind==='use').length,levelAdjustment:c.lastLevelAdjustment});
    c.sessions=c.sessions.slice(0,60);
  }else{
@@ -3250,7 +3252,7 @@ function renderReport(){
  <div class="card"><h3>시간이 지나도 기억하나요?</h3><div class="evidence-grid">${metric('7일 이상 뒤 회상',stats.retention7,'마지막 노출 후 7~29일')}${metric('30일 이상 뒤 회상',stats.retention30,'마지막 노출 후 30일 이상')}</div><p class="muted">장기 확인은 3일 이상 직접 회상, 7일 이상 뒤 성공, 내 문장 사용을 모두 확인한 단어예요. 지연 회상은 전날까지 본 단어를 보기 없이 직접 답한 성과예요.</p></div>
  <div class="card"><h3>오늘의 적정 분량</h3><p>새 어휘 최대 ${budget.newCount}개 남음 · 일반 복습 ${budget.due}개 · 교과서 복습 ${budget.textbookDue}개</p><p class="muted">예정 분량을 먼저 풀고, 실제 학습 20분까지 이미 배운 어휘를 복습해요.</p><small class="muted">최근 학습 시간: ${c.sessions[0]?.activeMinutes!=null?c.sessions[0].activeMinutes+'분':'개편 후 기록 대기'}</small></div>
  <div class="card"><h3>다음 우선순위</h3><div class="list">${weak.length?weak.map(w=>`<div class="item"><strong>${escapeHtml(w.w)}</strong> <small>${escapeHtml(w.d)} · 다음 복습 ${escapeHtml(reviewDueLabel(c.words[w.w].nextReviewAt))}</small></div>`).join(''):'<p class="muted">학습 기록이 쌓이면 개인별 복습을 안내해요.</p>'}</div></div>
- <div class="card"><h3>학습 중 난이도 조정</h3><p>${escapeHtml(levelAdjustmentLabel(c)||'다음 학습을 마치면 이 회차의 등급 변화를 보여 드려요.')}</p><p class="muted">출제 난이도는 70%대부터 상위 문제 도전을 늘리고, 80% 이상은 적극적으로 조정해요. 장기 등급은 서로 다른 어휘 6개 이상의 첫 시도 평가와 상위 단계 3개 중 2개 성공 등을 확인한 뒤 일반적으로 하루 최대 +0.3, 뛰어난 근거가 있으면 최대 +0.4 올립니다. 서로 다른 어휘 3개를 평가할 때마다 다음 출제 난이도를 조정해요. 객관식만 맞히거나 해설을 보고 반복한 정답은 승급 근거로 충분하지 않아요. 서로 다른 어휘 3개에서 뜻 이해의 어려움이 확인되면 0.2~0.3씩 낮추고, 문장 구성의 어려움은 그 단어의 연습을 보강합니다. 현재 문제와 이미 공부한 목표 단어는 유지하고, 아직 배우지 않은 다음 어휘부터 새 수준을 적용해요. 순위 등급은 학습을 마칠 때 확정하며 실시간 변화를 두 번 더하지 않습니다. 이 등급은 게임용 학습 추정값이며 공인 어휘력 점수나 실제 학년 점수가 아닙니다.</p></div>`;
+ <div class="card"><h3>학습 중 난이도 조정</h3><p>${escapeHtml(levelAdjustmentLabel(c)||'다음 학습을 마치면 이 회차의 등급 변화를 보여 드려요.')}</p>${c.taskLevelCalibration?`<p>${escapeHtml(c.taskLevelCalibration.day+' · 최근 '+c.taskLevelCalibration.days.length+'일 정답률 '+c.taskLevelCalibration.accuracy+'%('+c.taskLevelCalibration.graded+'문제)를 반영해 출제 난이도를 '+c.taskLevelCalibration.from+' → '+c.taskLevelCalibration.to+'(으)로 맞췄어요. 장기 등급과 복습 일정은 그대로예요.')}</p>`:''}<p class="muted">출제 난이도는 70%대부터 상위 문제 도전을 늘리고, 80% 이상은 적극적으로 조정해요. 장기 등급은 서로 다른 어휘 6개 이상의 첫 시도 평가와 상위 단계 3개 중 2개 성공 등을 확인한 뒤 일반적으로 하루 최대 +0.3, 뛰어난 근거가 있으면 최대 +0.4 올립니다. 서로 다른 어휘 3개를 평가할 때마다 다음 출제 난이도를 조정해요. 객관식만 맞히거나 해설을 보고 반복한 정답은 승급 근거로 충분하지 않아요. 서로 다른 어휘 3개에서 뜻 이해의 어려움이 확인되면 0.2~0.3씩 낮추고, 문장 구성의 어려움은 그 단어의 연습을 보강합니다. 현재 문제와 이미 공부한 목표 단어는 유지하고, 아직 배우지 않은 다음 어휘부터 새 수준을 적용해요. 순위 등급은 학습을 마칠 때 확정하며 실시간 변화를 두 번 더하지 않습니다. 이 등급은 게임용 학습 추정값이며 공인 어휘력 점수나 실제 학년 점수가 아닙니다.</p></div>`;
 }
 
 function show(id){if(!['learn','intro','reading'].includes(id)){pauseLearningClock();if(checkpointSession()){localSave();cloudSave()}}else{resumeLearningClock();if(session?.completed)return}if(['home','characters','ranking'].includes(id))renderExploration();if(id==='home'){renderResumeButton();renderTodayCompletion();renderStudySummary()}if(id==='home')setTimeout(warmDailyQuestions,0);document.querySelectorAll('.screen').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.go===id));if(id==='wordbook'){renderWordbook();if(wordbookView==='levels')loadVocabularyIndex()}if(id==='report'){if(!['ayoung','inseong','test'].includes(reportProfile))reportProfile=['ayoung','inseong','test'].includes(state.selected)?state.selected:'ayoung';renderReport();if(!vocabularyIndex.loaded&&!vocabularyIndex.loading)void loadVocabularyIndex()}window.scrollTo({top:0,behavior:'smooth'})}
