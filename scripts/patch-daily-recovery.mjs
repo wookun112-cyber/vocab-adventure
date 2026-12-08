@@ -60,6 +60,51 @@ async function waitForGradeSave(job){
   void cloudSave().then(saved=>{if(saved===false)w.finish(false)},()=>w.finish(false));
  });
 }
+// A protected save used to drop the learner on the sign-in gate until an adult
+// pressed "기록 다시 불러오기". Run that same reload once automatically: keep
+// the device checkpoint, read the cloud, merge with the existing safeguards.
+// Only if that fails (or repeats within a minute) is the gate shown.
+let conflictRecoveryTask=null,conflictRecoveryAt=0;
+const CONFLICT_RECOVERY_WINDOW_MS=60000;
+function showLearningConflictGate(){
+ loadedAccount=null;$('authGate').classList.remove('hidden');
+ setMsg('다른 기기의 최신 기록을 보호했어요. 기기의 답안도 보관했습니다. 기록 다시 불러오기를 눌러 주세요.',true);syncAuthControls();
+}
+function recoverLearningConflict(account,epoch){
+ if(conflictRecoveryTask)return conflictRecoveryTask;
+ const now=Date.now();
+ if(now-conflictRecoveryAt<CONFLICT_RECOVERY_WINDOW_MS){showLearningConflictGate();return Promise.resolve(false)}
+ conflictRecoveryAt=now;
+ // Store the device copy while saving is still allowed; the reload merges it.
+ const live=typeof session==='undefined'?null:session;
+ for(const profile of new Set([state.selected,live?.profile].filter(Boolean))){
+  if(live?.profile===profile&&typeof checkpointSession==='function')checkpointSession();
+  if(state.users?.[profile]&&typeof storeLearnerCheckpoint==='function')storeLearnerCheckpoint(profile);
+ }
+ localSave();
+ loadedAccount=null;
+ $('cloudPill').textContent='기록 확인 중 · 기기 답안 보관됨';$('cloudPill').classList.remove('on');
+ const task=(async()=>{
+  // Let the rejected save finish first so the reload can flush the merge.
+  const pendingSave=cloudSaveTask;
+  if(pendingSave)await pendingSave.catch(()=>false);
+  if(account!==authUser?.id||epoch!==authEpoch)return false;
+  try{
+   const loaded=await cloudLoad(account,epoch,{skipArchivedGradeRecovery:true});
+   if(loaded&&canSaveLearning()&&account===authUser?.id&&epoch===authEpoch){
+    cloudSaveError=null;clearCloudSaveRetry(true);
+    $('cloudPill').textContent=cloudLoadSaveDelayed?'저장 지연 · 기기 기록 유지':'클라우드 저장됨';$('cloudPill').classList.toggle('on',!cloudLoadSaveDelayed);
+    console.warn(JSON.stringify({event:'learning_conflict_recovered'}));
+    return true;
+   }
+  }catch{}
+  if(account===authUser?.id&&epoch===authEpoch)showLearningConflictGate();
+  return false;
+ })();
+ conflictRecoveryTask=task;
+ task.finally(()=>{if(conflictRecoveryTask===task)conflictRecoveryTask=null});
+ return task;
+}
 async function cloudSave(silent=true){
  if(!canSaveLearning())return false;
  cloudSavePending=true;
@@ -88,8 +133,9 @@ async function cloudSave(silent=true){
     cloudSaveError=error||null;
     if(error){
      cloudSavePending=true;renderSaveStatus();notifyGradeSaves(null,account,epoch,true);
-     console.warn(JSON.stringify({event:'learning_save_failed',code:String(error.code||error.name||'unknown').slice(0,60),operations:operations?.length||0}));
-     if(error.message?.includes('LEARNING_STATE_REGRESSION')){loadedAccount=null;$('authGate').classList.remove('hidden');setMsg('다른 기기의 최신 기록을 보호했어요. 기기의 답안도 보관했습니다. 기록 다시 불러오기를 눌러 주세요.',true);syncAuthControls()}
+     console.warn(JSON.stringify({event:'learning_save_failed',code:String(error.code||error.name||'unknown').slice(0,60),operations:operations?.length||0,
+      path:Array.isArray(response.data?.path)?response.data.path.slice(0,6):undefined}));
+     if(error.message?.includes('LEARNING_STATE_REGRESSION'))void recoverLearningConflict(account,epoch);
      scheduleCloudSaveRetry(account,epoch);
      if(!silent)alert('학습 기록을 아직 서버에 저장하지 못했어요. 기기의 기록은 보관되어 있습니다.');
      return false;
