@@ -57,14 +57,17 @@ assert.ok(reopened.node('rankFamilyOverview').innerHTML.includes('fill="#e3f6e8"
 const outsider=fixture('wardrobe-other');await outsider.run('cloudLoad()');assert.equal(outsider.run('customization(child()).balance'),60);assert.equal(outsider.run('customization(child()).owned.length'),0);
 const rewards=fixture('stars-reward');
 rewards.run("session={lessonId:'daily',account:'stars-reward',profile:'ayoung',mode:'daily',target:16,results:[]};globalThis.q={w:{w:'근거'},type:'mc_context',signature:'first'}");
-assert.equal(rewards.run('rewardAnswer(q,false)'),5,'wrong or assisted activities still earn effort rewards');assert.equal(rewards.run('customization(child()).balance'),62);
-assert.equal(rewards.run('rewardAnswer(q,true)'),0);assert.equal(rewards.run('customization(child()).balance'),62,'resuming an answered activity cannot grant more currency');
+assert.equal(rewards.run('rewardAnswer(q,false,0)'),0,'wrong or unknown answers earn no stars');assert.equal(rewards.run('customization(child()).balance'),60,'a wrong answer keeps the daily reward slot free');
+assert.equal(rewards.run('rewardAnswer(q,false)'),5,'an assisted correct answer still earns stars');assert.equal(rewards.run('customization(child()).balance'),62);
+rewards.run("globalThis.partial={w:{w:'근거'},type:'mc_usage',signature:'partial'};session.results=[{}]");assert.equal(rewards.run('rewardAnswer(partial,false,.5)'),5);assert.equal(rewards.run('customization(child()).balance'),63,'partial credit earns one star');
+rewards.run("globalThis.sentence={w:{w:'근거'},type:'subjective_use',signature:'own-sentence'};session.results=[{},{}]");assert.equal(rewards.run('rewardAnswer(sentence,true,1)'),8);assert.equal(rewards.run('customization(child()).balance'),68,'an independent correct sentence earns five stars');
+assert.equal(rewards.run('rewardAnswer(q,true)'),0);assert.equal(rewards.run('customization(child()).balance'),68,'resuming an answered activity cannot grant more currency');
 rewards.run("session.lessonId='second'");assert.equal(rewards.run('rewardAnswer(q,true)'),0,'same passage across lessons receives one reward');
 rewards.run('session.results=Array(15).fill({credit:1})');assert.equal(rewards.run('rewardCompletion()'),0,'early finish has no completion bonus');
 rewards.run('session.results=Array(16).fill({credit:1})');assert.equal(rewards.run('rewardCompletion()'),40,'the new sixteen-activity plan receives the completion reward');
-assert.equal(rewards.run('customization(child()).balance'),82);assert.equal(rewards.run('rewardCompletion()'),0);
+assert.equal(rewards.run('customization(child()).balance'),88);assert.equal(rewards.run('rewardCompletion()'),0);
 rewards.run("for(let i=1;i<35;i++){session.results=Array(i).fill({credit:1});q.signature='unique-'+i;rewardAnswer(q,true)}");
-assert.equal(rewards.run('customization(child()).balance'),140,'currency is capped at thirty activities plus one daily bonus');
+assert.equal(rewards.run('customization(child()).balance'),142,'currency is capped at thirty activities plus one daily bonus');
 const before=rewards.run('customization(child()).balance');rewards.run("session.account='someone-else';q.signature='foreign'");assert.equal(rewards.run('rewardAnswer(q,true)'),0);assert.equal(rewards.run('customization(child()).balance'),before);
 const visual=fixture();
 for(const id of visual.run('CHARACTERS.map(x=>x.id)')){
