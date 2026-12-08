@@ -53,7 +53,10 @@ assert.equal(observeRealtimeLevel(l,old),null);assert.equal(l.difficulty,4,'upgr
 const local=structuredClone(restarted),remote={...learner(4),gradeBackfill:{id:'new-parent-marker',date:day},levelAdjustmentHistory:[]};
 local.levelAdjustmentHistory=[final];local.sessions=[];
 assert.equal(reconcileLevelBackfill(remote,local).difficulty,4,'parent backfill must replay only earned stable deltas, not task swings');
-assert.equal(realtimeTargetBand(4,0),5);assert.equal(realtimeTargetBand(4,1),5);assert.equal(realtimeTargetBand(4,2,true),5);assert.equal(realtimeTargetBand(9,0,true),9);
+assert.equal(realtimeTargetBand(4,0),4,'a whole-number level asks at that band');assert.equal(realtimeTargetBand(4.3,0),5);assert.equal(realtimeTargetBand(4.3,1),5);assert.equal(realtimeTargetBand(4.3,2),4);assert.equal(realtimeTargetBand(4,0,true),5);assert.equal(realtimeTargetBand(9,0,true),9);
+const mix=level=>Array.from({length:5},(_,i)=>realtimeTargetBand(level,i)).filter(b=>b>Math.floor(level)).length/5;
+assert.ok(Math.abs(Array.from({length:5},(_,i)=>realtimeTargetBand(2.9,i)).filter(b=>b===3).length-Array.from({length:5},(_,i)=>realtimeTargetBand(3,i)).filter(b=>b===3).length)<=1,'2.9 and 3.0 ask for nearly the same bands');
+assert.ok(mix(3.2)<mix(3.6));
 
 // Every neighboring-band probe and its retry alternatives are fixed-bank
 // questions. Candidate downloads do not introduce words or mutate learners.
@@ -117,14 +120,14 @@ f=fixture(savedState);await f.run('resumeLesson(child().activeLesson)');
 assert.equal(f.run('child().difficulty'),4.3);assert.equal(f.run('child().leagueLevel'),4);assert.equal(f.run('current'),3);
 assert.equal(f.run('JSON.stringify(session.results)'),answers);assert.equal(f.node('answer').value,'작성 중인 답');
 for(let i=0;i<3;i++){
- assert.equal(f.run('session.queue[current].type'),'subjective_recall');assert.equal(f.run('session.queue[current].w.band'),5);
+ assert.equal(f.run('session.queue[current].type'),'subjective_recall');assert.ok([4,5].includes(f.run('session.queue[current].w.band')),'4.3 mixes bands 4 and 5 in proportion to the decimal');
  f.run("applyResult(session.queue[current],'◎','정확해요.','',{credit:1,contextSuccess:true,targetRecall:true,independent:true})");await f.run('nextQuestion()');
 }
-assert.equal(f.run('child().difficulty'),4.8);assert.equal(f.run('child().leagueLevel'),4);
+const promoted=f.run('child().difficulty');assert.ok(promoted>=4.6&&promoted<=4.8,'supported by the bands actually answered');assert.equal(f.run('child().leagueLevel'),4);
 assert.equal(f.run('session.results.slice(3,6).every(r=>r.levelEligible&&!r.practiceOnly)'),true);
 assert.equal(f.run('session.results.slice(3,6).every(r=>child().words[r.word].introducedAt===today())'),true);
 assert.ok(f.requests.every(url=>url==='/api/study-topups'),'transitions continue from cached prompts even when background bank downloads fail');
 f.run("pauseLearningClock();session.activeMs=20*60000;session.studyDays={[today()]:{activeMs:session.activeMs,timeKnown:true}};session.results.push(...session.baseWords.map(w=>({word:w.w,type:'subjective_use',band:w.band,result:'○',credit:1,contextSuccess:true,remedial:true})));current=session.results.length;session.target=current;finishSession()");
-assert.equal(f.run('child().difficulty'),4.8);assert.equal(f.run('child().leagueLevel'),4);assert.equal(f.run('child().sessions.length'),1);
+assert.equal(f.run('child().difficulty'),promoted);assert.equal(f.run('child().leagueLevel'),4);assert.equal(f.run('child().sessions.length'),1);
 f.run('finishSession()');assert.equal(f.run('child().sessions.length'),1);assert.equal(f.run('child().activeLesson'),null);
 console.log('Realtime levels verified: three-word .3/.5 promotion, supported-band ceiling, distinct meaning failures, no choice/feedback/typing-error inflation, delayed league finalization, idempotent restart/completion, parent reconciliation, fixed neighboring-bank probes, unchanged prefix/input, five-new budget and instantaneous client transitions.');

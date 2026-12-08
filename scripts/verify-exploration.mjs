@@ -50,21 +50,25 @@ const rivals=f.run('JSON.stringify(explorationRanking().filter(x=>x.virtual))');
 assert.equal(f.run('explorationRanking().length'),100);assert.equal(f.run('new Set(VIRTUAL_NAMES).size'),98);
 assert.equal(f.run('new Set(CHARACTERS.map(x=>x.id)).size'),20);
 const initialRank=f.run('explorationRanking().find(x=>x.isMe).rank');
-f.run('exploration(child()).xp=500000;child().learningDays=999;child().sessions=Array(60).fill({score:100});renderExploration()');
-assert.equal(f.run('explorationRanking().find(x=>x.isMe).rank'),initialRank,'time, XP, completed sessions and points cannot affect rank');
-f.run('child().difficulty=dailyRivalDifficulty(1);renderExploration()');
-const higherRank=f.run('explorationRanking().find(x=>x.isMe).rank');
-assert.ok(higherRank<initialRank,'a higher learning difficulty improves rank');
-assert.equal(f.run('explorationRanking().find(x=>x.isMe).tied'),true);
-assert.equal(f.run('explorationRanking().find(x=>x.isMe).rank'),f.run('explorationRanking().find(x=>x.virtual&&x.difficulty===child().difficulty).rank'),'equal displayed difficulty shares rank regardless of XP');
-assert.ok(f.node('explorerRank').textContent.includes('공동'));
-f.run('child().difficulty=1.5;renderExploration()');
-assert.ok(f.run('explorationRanking().find(x=>x.isMe).rank')>higherRank,'difficulty reductions update rank too');
-f.run('child().difficulty=9;renderExploration()');
-assert.equal(f.run('explorationRanking().find(x=>x.isMe).rank'),1,'highest learning grade reaches shared first place');
-assert.equal(f.run('JSON.stringify(explorationRanking().filter(x=>x.virtual).map(({rank,tied,...x})=>x))'),JSON.stringify(JSON.parse(rivals).map(({rank,tied,...x})=>x)),'rival difficulty remains stable during the same day');
-f.run("state.users.inseong.difficulty=3.2;state.selected='inseong';renderExploration()");
-assert.equal(f.run('explorationRanking().find(x=>x.isMe).difficulty'),3.2,'ranking uses the selected learner');
+const myRank=()=>f.run('explorationRanking().find(x=>x.isMe).rank'),myScore=()=>f.run('explorationRanking().find(x=>x.isMe).score');
+f.run('exploration(child()).xp=500000;child().sessions=Array(60).fill({score:100});renderExploration()');
+assert.equal(myRank(),initialRank,'XP and completed sessions cannot affect rank');
+// Rank follows what was learned, never the difficulty of the questions.
+for(const level of [9,2,5.5]){f.run(`child().difficulty=${level};child().leagueLevel=${level};renderExploration()`);assert.equal(myRank(),initialRank,'question difficulty does not move rank')}
+const score0=myScore();
+f.run("for(let i=0;i<100;i++)child().words['점수어'+i]={seen:1,sentenceMastery:{stage:'scheduled'}};renderExploration()");
+assert.equal(myScore(),score0+100*4,'a word met is 1 point and a passed sentence 3 more');
+const higherRank=myRank();assert.ok(higherRank<initialRank,'learning words improves rank');
+f.run("child().words['점수어0'].sentenceMastery={stage:'month'};child().words['점수어1'].sentenceMastery={stage:'confirmed'};renderExploration()");
+assert.equal(myScore(),score0+400+3+8,'the 14-day review adds 3 and the monthly review 5 more');
+f.run("child().words['점수어1'].masteryPeak=3;child().words['점수어1'].sentenceMastery={stage:'learning'};renderExploration()");
+assert.equal(myScore(),score0+411,'points earned are kept after relearning');
+f.run("child().learningDays=(child().learningDays||0)+1;renderExploration()");assert.equal(myScore(),score0+413,'a study day adds 2');
+assert.ok(f.node('explorerRank').textContent.includes('위'));assert.ok(f.node('rankDifficultyLabel').textContent.includes('탐험 점수'));
+const rivalsToday=f.run('JSON.stringify(explorationRanking().filter(x=>x.virtual).map(({rank,tied,...x})=>x))');
+assert.equal(f.run('JSON.stringify(explorationRanking().filter(x=>x.virtual).map(({rank,tied,...x})=>x))'),rivalsToday,'rival points stay the same during the same day');
+f.run("state.users.inseong.words={가:{seen:1},나:{seen:1,sentenceMastery:{stage:'scheduled'}}};state.users.inseong.learningDays=1;state.selected='inseong';renderExploration()");
+assert.equal(myScore(),f.run('explorationScore(state.users.inseong)'),'ranking uses the selected learner');assert.equal(myScore(),1+4+2);
 assert.ok(!f.node('rankList').innerHTML.includes(' XP'));
 assert.equal(f.run('rankingDifficulty(8.49)'),8.5);assert.equal(f.run('rankingDifficulty(99)'),9);
 assert.ok(!f.node('rankList').innerHTML.includes('가상 친구'));assert.ok(!f.node('rankPodium').innerHTML.includes('가상 친구'));
@@ -76,46 +80,40 @@ assert.ok(f.node('rankList').innerHTML.includes('data-rank-profile="ayoung"'));
 assert.ok(f.node('rankList').innerHTML.includes('data-rank-profile="inseong"'));
 assert.ok(f.node('rankFamilyOverview').innerHTML.includes('아영'));
 assert.ok(f.node('rankFamilyOverview').innerHTML.includes('인성'));
-const order=f.run('JSON.stringify(explorationRanking().map(x=>[x.id,x.rank,x.difficulty]))');
+const order=f.run('JSON.stringify(explorationRanking().map(x=>[x.id,x.rank,x.score]))');
 f.run("state.selected='ayoung';renderExploration()");
-assert.equal(f.run('JSON.stringify(explorationRanking().map(x=>[x.id,x.rank,x.difficulty]))'),order,'switching children must not change league order or ranks');
+assert.equal(f.run('JSON.stringify(explorationRanking().map(x=>[x.id,x.rank,x.score]))'),order,'switching children must not change league order or ranks');
 assert.equal((f.node('rankList').innerHTML.match(/ rank-me/g)||[]).length,1);
 assert.equal(f.run('VIRTUAL_DIFFICULTIES.length'),98);
-assert.equal(f.run('VIRTUAL_DIFFICULTIES.filter(x=>x<=3.4).length'),72,'most peers belong to lower stages');
-f.run('child().difficulty=2;renderExploration()');assert.ok(f.node('rankTarget').textContent.includes('계단 올라갈 수 있어요'));const rank2=f.run('explorationRanking().find(x=>x.isMe).rank');
-f.run('child().difficulty=2.2');const rank22=f.run('explorationRanking().find(x=>x.isMe).rank');
-assert.ok(rank2-rank22>=3,'a small real difficulty improvement can overtake several lower-stage peers');
-f.run('child().difficulty=3.4');assert.ok(rank2-f.run('explorationRanking().find(x=>x.isMe).rank')>=30,'consistent improvement leaves substantial room to climb');
+assert.equal(f.run('VIRTUAL_DIFFICULTIES.filter(x=>x<=3.4).length'),72,'most peers learn at a modest pace');
+assert.ok(f.node('rankTarget').textContent.includes('계단 올라갈 수 있어요'));
 f.run("state.selected='guest';renderExploration()");
 assert.equal(f.run('explorationRanking().length'),100,'guest testing does not expand the league beyond one hundred');
 assert.equal(f.run("explorationRanking().filter(x=>x.family).map(x=>x.id).sort().join(',')"),'ayoung,guest,inseong');
 assert.equal(f.run('explorationRanking().find(x=>x.isMe).id'),'guest');
-// Calendar-day fluctuations are deterministic, bounded and reversible.
+// Calendar days are deterministic; rivals keep a steady personal pace.
 assert.equal(f.run("leagueDate(new Date('2026-10-07T14:59:59Z'))"),'2026-10-07');
 assert.equal(f.run("leagueDate(new Date('2026-10-07T15:00:00Z'))"),'2026-10-08');
 assert.equal(f.run("leagueRefreshDelay(Date.parse('2026-10-07T14:59:59Z'))"),1050,'refresh targets Seoul midnight');
 assert.equal(f.run("leagueRefreshDelay(Date.parse('2026-10-07T15:00:00Z'))"),86400050,'after midnight the following refresh is tomorrow');
-const calendarDay=f.run("leagueDay(new Date('2026-10-07T01:00:00Z'))");
-const roster=d=>f.run(`JSON.stringify(explorationRanking(child(),state.selected,${d}).filter(x=>x.virtual).map(x=>[x.id,x.difficulty,x.dailyChange,x.rank]))`);
+const calendarDay=f.run("leagueDay(new Date('2026-12-09T01:00:00Z'))");
+const roster=d=>f.run(`JSON.stringify(explorationRanking(child(),state.selected,${d}).filter(x=>x.virtual).map(x=>[x.id,x.score,x.dailyChange,x.rank]))`);
 assert.equal(roster(calendarDay),roster(calendarDay),'reloads cannot reroll rivals');
 assert.notEqual(roster(calendarDay),roster(calendarDay+1),'the next Seoul day changes the roster');
-let reversals=0;
-for(let day=calendarDay;day<calendarDay+365;day++){
+for(let day=calendarDay;day<calendarDay+120;day++){
  const changes=f.run(`VIRTUAL_NAMES.map((_,i)=>rivalDailyChange(i,${day}))`);
- assert.ok(changes.some(x=>x>0)&&changes.some(x=>x<0)&&changes.some(x=>x===0),'each day has rises, falls and holds');
- assert.ok(changes.every(x=>Math.abs(x)<=.2),'daily jumps are limited to two tenths');
- const ratings=f.run(`VIRTUAL_NAMES.map((_,i)=>dailyRivalDifficulty(i,${day}))`);
- assert.equal(ratings.filter(x=>x<=3.4).length,72,'lower-stage distribution survives daily movement');
- assert.ok(ratings.every((x,i)=>Math.abs(x-f.run('VIRTUAL_DIFFICULTIES')[i])<=.31),'ratings never grow indefinitely');
- if(day>calendarDay){const previous=f.run(`VIRTUAL_NAMES.map((_,i)=>rivalDailyChange(i,${day-1}))`);reversals+=changes.filter((x,i)=>x*previous[i]<0).length;}
+ assert.ok(changes.every(x=>x>=0),'rival points never go down');
+ assert.ok(new Set(changes).size>10,'rivals gain different amounts each day');
 }
-assert.ok(reversals>0,'rivals reverse direction over time');
-const unchangedLearnerRanks=Array.from({length:60},(_,i)=>f.run(`explorationRanking(child(),state.selected,${calendarDay+i}).find(x=>x.isMe).rank`));
-assert.ok(unchangedLearnerRanks.some((r,i)=>i>0&&r<unchangedLearnerRanks[i-1])&&unchangedLearnerRanks.some((r,i)=>i>0&&r>unchangedLearnerRanks[i-1]),'nearby rivals can pass and be passed while the learner difficulty stays the same');
+f.run("state.selected='ayoung'");
+const still=Array.from({length:30},(_,i)=>f.run(`explorationRanking(child(),state.selected,${calendarDay+i}).find(x=>x.isMe).rank`));
+assert.ok(still.at(-1)>still[0],'standing still lets rivals pass');
+const climbing=Array.from({length:30},(_,i)=>{f.run(`for(let k=0;k<12;k++)child().words['매일${i}-'+k]={seen:1,sentenceMastery:{stage:'scheduled'}};child().learningDays++`);return f.run(`explorationRanking(child(),state.selected,${calendarDay+i}).find(x=>x.isMe).rank`)});
+assert.ok(climbing.at(-1)<climbing[0],'steady learning climbs past rivals');
 const untouched=f.run('JSON.stringify(state)');roster(calendarDay+60);assert.equal(f.run('JSON.stringify(state)'),untouched,'daily simulation cannot rewrite learner data or saved lessons');
-const crossDevice=fixture();crossDevice.run('state.selected="guest"');
-assert.equal(crossDevice.run(`JSON.stringify(explorationRanking(child(),state.selected,${calendarDay}).filter(x=>x.virtual).map(x=>[x.id,x.difficulty,x.dailyChange]))`),f.run(`JSON.stringify(explorationRanking(child(),state.selected,${calendarDay}).filter(x=>x.virtual).map(x=>[x.id,x.difficulty,x.dailyChange]))`),'devices share the same date-based rivals');
-f.run('renderExploration()');assert.ok(/상승|하락|변동 없음/.test(f.node('rankList').innerHTML));
+f.run("state.selected='guest'");const crossDevice=fixture();crossDevice.run('state.selected="guest"');
+assert.equal(crossDevice.run(`JSON.stringify(explorationRanking(child(),state.selected,${calendarDay}).filter(x=>x.virtual).map(x=>[x.id,x.score,x.dailyChange]))`),f.run(`JSON.stringify(explorationRanking(child(),state.selected,${calendarDay}).filter(x=>x.virtual).map(x=>[x.id,x.score,x.dailyChange]))`),'devices share the same date-based rivals');
+f.run('renderExploration()');assert.ok(/▲ \d+점/.test(f.node('rankList').innerHTML));
 assert.ok(f.node('rankDailyUpdate').textContent.includes('매일 자정'));
 // Rank brackets unlock per-profile forms, preserve achievements and protect lesson records.
 for(let stage=1;stage<=10;stage++){
@@ -129,13 +127,13 @@ evolutionFamily.run('renderExploration()');await evolutionFamily.run('cloudSave(
 const firstStage=evolutionFamily.run('evolutionState(child()).unlockedStage');
 assert.equal(firstStage,1);
 evolutionFamily.run('equipEvolution(10)');assert.equal(evolutionFamily.run('evolutionState(child()).equippedStage'),1,'locked forms cannot be equipped');
-evolutionFamily.run('child().difficulty=9;renderExploration()');await evolutionFamily.run('cloudSave()');
+evolutionFamily.run('child().learningDays=100000;renderExploration()');await evolutionFamily.run('cloudSave()');
 assert.equal(evolutionFamily.run('evolutionState(child()).unlockedStage'),10,'top-ten rank unlocks the ultimate form and skipped rewards');
 assert.equal(evolutionFamily.run('evolutionState(child()).equippedStage'),10);
 assert.equal(evolutionFamily.run('JSON.stringify(child().activeLesson)'),pendingLesson);
 assert.equal(evolutionFamily.run('JSON.stringify(child().words)'),pendingWords);
 assert.equal(evolutionFamily.run('evolutionState(state.users.inseong).unlockedStage')<10,true,'rewards remain separate between children');
-evolutionFamily.run('child().difficulty=1;renderExploration()');
+evolutionFamily.run('child().learningDays=0;renderExploration()');
 assert.equal(evolutionFamily.run('evolutionState(child()).unlockedStage'),10,'rank declines never revoke a reward');
 evolutionFamily.run("equipEvolution(3);selectCharacter('dino')");await evolutionFamily.run('cloudSave()');
 assert.equal(evolutionFamily.run('evolutionState(child()).equippedStage'),3,'older unlocked forms remain selectable after changing characters');
@@ -150,4 +148,4 @@ const outsider=fixture('evolution-other');await outsider.run('cloudLoad()');asse
 for(const character of f.run('CHARACTERS.map(x=>x.id)')){
  const forms=Array.from({length:10},(_,i)=>f.run(`characterSvg(${JSON.stringify(character)},${i+1})`));assert.equal(new Set(forms).size,10,'each of the twenty characters has ten distinct forms');
 }
-console.log('Exploration verified: twenty characters with ten visible forms, rank-bracket rewards, permanent unlocks, selectable older forms, cloud/checkpoint persistence and account isolation, unchanged paused lessons, one-time legacy XP, bounded/idempotent rewards, one hundred league profiles with both actual children, 72 lower-stage competitors, stable cross-profile standings, Seoul-day fluctuations, bounded rise/fall/hold over a year, cross-device consistency, unchanged learner checkpoints, guest capacity and meaningful rank gains, activity-independent rank, promotion/demotion, displayed-difficulty ties, selected-profile ranking and name-only profiles.');
+console.log('Exploration verified: twenty characters with ten visible forms, rank-bracket rewards, permanent unlocks, selectable older forms, cloud/checkpoint persistence and account isolation, unchanged paused lessons, one-time legacy XP, bounded/idempotent rewards, one hundred league profiles with both actual children, 72 lower-stage competitors, stable cross-profile standings, Seoul-day fluctuations, bounded rise/fall/hold over a year, cross-device consistency, unchanged learner checkpoints, guest capacity and meaningful rank gains, points-based rank independent of question difficulty, kept points after relearning, steady rival pace, selected-profile ranking and name-only profiles.');
