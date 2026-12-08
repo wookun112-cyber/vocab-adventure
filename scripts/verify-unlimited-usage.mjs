@@ -47,7 +47,7 @@ let steps=0,resumed=false;
 while(!f.run('session.completed')){
  if(f.run('!session.introDone&&current>=session.introAt')){while(f.run('!session.introDone'))f.run('nextIntro()');}
  const type=f.run('session.queue[current].type'),word=f.run('session.queue[current].w.w');
- if(type==='subjective_use'){assert.equal(f.node('qContext').textContent,'');assert.ok(f.node('qText').textContent.includes(word));assert.ok(f.node('qText').textContent.endsWith('뜻이 드러나는 문장 하나를 만들어 보세요.'));}
+ if(type==='subjective_use'){const shown=f.node('qContext').textContent;assert.ok(shown===''||/^(문장 틀|도움 질문): /.test(shown)&&!/예문|예를 들어/.test(shown),'only the optional frame, never a model sentence: '+shown);assert.ok(f.node('qText').textContent.includes(word));assert.ok(f.node('qText').textContent.endsWith('뜻이 드러나는 문장 하나를 만들어 보세요.'));}
  // Keep every sentence incorrect until after the old 30-question ceiling.
  const credit=type==='subjective_use'&&steps<65?0:1;
  f.run("applyResult(session.queue[current],"+JSON.stringify(credit?'○':'×')+",'피드백','',{credit:"+credit+",contextSuccess:"+!!credit+",targetRecall:false,independent:true})");steps++;await flush();
