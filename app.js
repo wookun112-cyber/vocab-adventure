@@ -2676,8 +2676,9 @@ function earlyCheckWords(learner,day,taken=new Set()){
    String(learner.words[a.w].sentenceMastery.day).localeCompare(String(learner.words[b.w].sentenceMastery.day))||spreadTie(day,a)-spreadTie(day,b))
   .slice(0,EARLY_CHECK_LIMIT);
 }
-function appendMasteryStep(active,elapsed){
+function appendMasteryStep(active,elapsed,whileGrading=false){
  const p=active.preparation,c=state.users[active.profile],work=masteryWork(active);
+ const grading=new Set((active.gradingQueue||[]).filter(j=>j.status!=='applied').map(j=>j.word));
  const catalog=new Map([...WORDS,...active.baseWords].map(w=>[w.w,w]));
  const add=({plan,question})=>{
   p.append([plan]);p.ready.set(Number(plan.id),question);active.target=p.plans.length;p.notify();
@@ -2716,7 +2717,7 @@ function appendMasteryStep(active,elapsed){
   const attempts=new Map();
   for(const plan of p.plans)if(plan.masteryKind==='choice')attempts.set(plan.w.w,(attempts.get(plan.w.w)||0)+1);
   const recent=new Set(active.results.filter(r=>!r.excludedFromVocabulary).slice(-2).map(r=>r.word));
-  const practiced=work.writing.filter(item=>!item.recheck&&!unresolved.has(item.word.w)&&(!unresolved.size||!recent.has(item.word.w)))
+  const practiced=work.writing.filter(item=>!item.recheck&&!unresolved.has(item.word.w)&&!grading.has(item.word.w)&&(!unresolved.size||!recent.has(item.word.w)))
    .sort((a,b)=>(attempts.get(a.word.w)||0)-(attempts.get(b.word.w)||0));
   for(const {word} of practiced){
    const plan=masteryPlan(word,p.plans.length,'choice',{practiceOnly:true});
@@ -2725,6 +2726,9 @@ function appendMasteryStep(active,elapsed){
   }
   return false;
  };
+ // A slow sentence grade must not leave the learner on a waiting screen:
+ // keep practising other learning-stage words until the result arrives.
+ if(whileGrading)return elapsed<studyHistory.ROUND_MAX_MS&&differentChoice();
  if(work.choice.length){
   const spaced=spacedMasteryRetries(active,work.choice);
   return retry(spaced.ready)||(spaced.waiting.length>0&&differentChoice())||retry(spaced.waiting);
@@ -2899,7 +2903,7 @@ function finishStudyRoundBoundary(){
   ensureUsageContinuation(active);active.preparation.pump();
   if(current<active.target&&current<active.queue.length){show('learn');renderQuestion();return}
   if(status.pending){
-   if(continueWhileGrading(active)){show('learn');renderQuestion();return}
+   if(continueWhileGrading(active)||active.masteryPolicy&&appendMasteryStep(active,elapsed,true)){show('learn');renderQuestion();return}
    // Reuse the existing recoverable pending-grade screen, without allowing a
    // partial round to be called complete or counting server wait as study time.
    active.waitingForGradeResults=true;pauseLearningClock();checkpointSession();localSave();cloudSave();show('learn');

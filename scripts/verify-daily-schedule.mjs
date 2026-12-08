@@ -87,4 +87,18 @@ for(let i=0;i<2;i++){assert.equal(run('appendMasteryStep(active,3*60000)'),true)
 assert.deepEqual(written,[dueWord,base[0]],'the due review first, then the earliest-passed word');
 assert.ok(!written.includes(base[2]),'a word answered just now waits for two other items');
 
+// A slow sentence grade keeps the learner practising other learning-stage words
+// with choices instead of parking them on the waiting screen.
+const learning=run(`JSON.stringify(WORDS.filter(w=>isLearningTarget(w)&&inTargetBand(w,3)&&!p.plans.some(plan=>plan.w.w===w.w)).slice(0,4).map(w=>w.w))`);
+run(`for(const n of ${learning})c.words[n]={...c.words[n],seen:1,introducedAt:'${dateAfter(day,-3)}'};
+ active.gradingQueue=[{word:${JSON.stringify(base[1])},status:'pending'}];
+ active.results=active.results.filter(r=>!(r.word===${JSON.stringify(base[1])}&&r.masteryKind==='sentence'));`);
+const before=run('p.plans.length');
+assert.equal(run('appendMasteryStep(active,3*60000,true)'),true,'practice continues while a sentence is graded');
+const added=JSON.parse(run('JSON.stringify([p.plans.length,p.plans.at(-1).masteryKind,p.plans.at(-1).w.w,p.plans.at(-1).type])'));
+assert.equal(added[0],before+1);
+assert.equal(added[1],'choice','only choices are added while grading');
+assert.ok(JSON.parse(learning).includes(added[2]),'the extra choice practises another learning-stage word');
+assert.equal(run('appendMasteryStep(active,studyHistory.ROUND_MAX_MS,true)'),false,'nothing is added past the round limit');
+
 console.log('Daily schedule verified: 1-day recall and 4-day choice without moving 14-day/monthly sentences, adaptive 2–4 new words, short checks → due sentences → choices, sentences by mastery not time.');
