@@ -9,7 +9,8 @@ const day=learningDay(),curriculum=authoredCurriculum(AUTHORED_OWNER)
 const unique=(band,count)=>[...new Map(curriculum.filter(w=>w.band===band).map(w=>[w.w,w])).values()].slice(0,count);
 const basic=unique(2,9),upper=unique(3,6);
 assert.ok(basic.length>=9&&upper.length>=6,'verified authored bank supports two neighboring bands');
-const fresh=selectDailyTargets([...basic,...upper],{difficulty:2,words:{}},day,{reviewCount:0});
+const fresh=selectDailyTargets([...basic,...upper],{difficulty:2.4,words:{}},day,{reviewCount:0});
+assert.equal(selectDailyTargets([...basic,...upper],{difficulty:2,words:{}},day,{reviewCount:0}).newWords.filter(w=>w.band===3).length,0,'at 2.0 a band-3 word is a coin flip, so no harder new words yet');
 assert.equal(fresh.newWords.length,5);
 assert.equal(fresh.newWords.filter(w=>w.band===3).length,3,'offer three higher-band words within the unchanged five-new budget');
 assert.equal(new Set(fresh.newWords.map(w=>w.w)).size,5);

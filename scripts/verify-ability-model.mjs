@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {ABILITY_POLICY,ensureAbility,observeAbility,settleAbilityRound,expectedScore,answerScore,abilityGrade,calibrateTaskLevel} from '../lib/study-history.js';
+import {predictedRecall,selectDailyTargets,wordDifficulty,realtimeTargetBand} from '../lib/learning-model.js';
+
+const day='2026-12-09';
+const history=rows=>({version:1,entries:Object.fromEntries(rows.map(([date,total,good],i)=>['r'+i,{mode:'daily',days:{[date]:{total,good,unknown:0}}}]))});
+const learner=(extra={})=>({difficulty:3.7,baselineDifficulty:2.9,leagueLevel:2.9,sessions:[],words:{},...extra});
+const word=(w,band)=>({w,band,d:w+' 뜻',cat:'사회'});
+const first=(type,credit,extra={})=>({type,credit,firstToday:true,...extra});
+
+// Start: recent answers at 3.7 were right 46% of the time, so the estimate
+// starts one band lower; a strong record does not raise the start.
+const struggling=learner({studyHistory:history([['2026-12-01',73,10],['2026-11-30',34,23],['2026-11-28',121,71]])});
+const a=ensureAbility(struggling,day);
+assert.equal(a.policy,ABILITY_POLICY);assert.equal(a.theta,2.7);assert.equal(struggling.difficulty,2.7);
+assert.deepEqual([a.start.from,a.start.accuracy],[3.7,46]);
+const strong=learner({difficulty:3.9,studyHistory:history([['2026-12-07',142,130],['2026-12-08',154,144]])});
+assert.equal(ensureAbility(strong,day).theta,3.9,'a high record is not trusted to raise the start');
+assert.equal(ensureAbility(learner({difficulty:1.8}),day).theta,1.8,'a deliberately low level is kept');
+// The 12.16.89 cap is measured from the level the answers were given at.
+const capped=learner({studyHistory:struggling.studyHistory});calibrateTaskLevel(capped,'2026-12-08');
+assert.equal(capped.difficulty,2.9);assert.equal(ensureAbility(capped,day).theta,2.7);
+assert.equal(calibrateTaskLevel(capped,day),null,'the old cap no longer runs once the estimate exists');
+// Nothing starts implicitly: a learner without an estimate keeps the old rules.
+assert.equal(observeAbility(learner(),word('갈등',3),first('mc_usage',1),day),null);
+
+// Expected scores: equal ability and difficulty → about 80% recall; choices
+// add the 20% guess; one band harder is about a coin flip.
+assert.ok(Math.abs(predictedRecall(3,3)-.8)<.01);assert.ok(Math.abs(predictedRecall(3,4)-.5)<.01);
+assert.ok(expectedScore(3,3,'mc_usage')>expectedScore(3,3,'subjective_recall'),'choices are easier than recall');
+assert.ok(expectedScore(1,9,'mc_context')>=.2,'a five-option choice can always be guessed');
+assert.equal(answerScore({credit:1,hintUsed:true}),.5);assert.equal(answerScore({credit:1,revealed:true}),0);
+assert.equal(answerScore({credit:NaN}),null);assert.equal(answerScore({credit:1,excludedFromVocabulary:true}),null);
+
+// Up and down use one rule: from the same start, a surprising miss moves the
+// estimate down by more than an expected success moves it up.
+const pair=()=>{const l=learner({difficulty:3});ensureAbility(l,day);l.words.가={seen:1};return l};
+const up=pair(),down=pair();
+const r1=observeAbility(up,word('가',3),first('subjective_recall',1),day),r2=observeAbility(down,word('가',3),first('subjective_recall',0),day);
+assert.ok(up.ability.exact>3&&down.ability.exact<3);
+assert.ok(3-down.ability.exact>up.ability.exact-3,'a surprising miss counts more than an expected success');
+assert.ok(Math.abs((up.ability.exact-3)/(1-r1.expected/100)-(3-down.ability.exact)/(r2.expected/100))<.01,'same step size in both directions');
+// Only first attempts of the day, not the answer right after a new word's card.
+const quiet=pair();
+assert.equal(observeAbility(quiet,word('가',3),{type:'mc_usage',credit:0,firstToday:false},day),null);
+assert.equal(observeAbility(quiet,word('가',3),first('mc_usage',0,{afterCard:true}),day),null);
+assert.equal(quiet.ability.theta,3);
+// The word's personal difficulty moves the other way.
+assert.ok(down.words.가.difficultyEstimate>3&&up.words.가.difficultyEstimate<3);
+assert.equal(wordDifficulty(down,word('가',3)),down.words.가.difficultyEstimate);
+
+// A whole day of misses lowers at most 0.6; a day of successes raises at most 0.4.
+const bad=pair(),good=pair();
+for(let i=0;i<80;i++){bad.words['x'+i]={seen:1};good.words['x'+i]={seen:1};
+ observeAbility(bad,word('x'+i,3),first('subjective_recall',0),day);observeAbility(good,word('x'+i,3),first('subjective_recall',1),day)}
+assert.equal(bad.ability.theta,2.4);assert.equal(good.ability.theta,3.4);
+// It stabilises where answers match expectations (about 80% right at its level).
+const steady=pair();
+for(let i=0;i<300;i++){steady.words['s'+i]={seen:1};observeAbility(steady,word('s'+i,3),first('subjective_recall',i%5===0?0:1),'2026-12-'+String(10+Math.floor(i/30)).padStart(2,'0'))}
+assert.ok(Math.abs(steady.ability.theta-3.3)<=.2,'80% direct recall of band-3 words (recall is 0.3 harder than choosing) settles near 3.3: '+steady.ability.theta);
+
+// A level set on purpose (parent setting, grade reset, level check) restarts it.
+const reset=pair();reset.difficulty=2.2;ensureAbility(reset,day);assert.equal(reset.ability.theta,2.2);
+
+// The long-term grade is the average of the last five study days' closing values.
+const g=pair();g.ability.closes={'2026-12-01':2,'2026-12-02':2.5,'2026-12-03':3,'2026-12-04':3.5,'2026-12-05':4,'2026-12-06':4.5};
+assert.equal(abilityGrade(g),3.5);
+const adj=settleAbilityRound(g,[{abilityEvidence:{score:0,expected:80}},{abilityEvidence:{score:1,expected:80}}],day,'L1');
+assert.deepEqual([adj.to,g.leagueLevel,g.baselineDifficulty,adj.samples,adj.score,adj.expected],[3.5,3.5,3.5,2,50,80]);
+assert.match(adj.reason,/낮췄어요/);
+assert.equal(settleAbilityRound(g,[],day,'L1'),adj,'one adjustment per round');
+
+// Selection by expected success: at 2.0 a band-3 new word is a coin flip, so
+// none is offered; at 2.4 it is likely enough. Bands mix smoothly by decimal.
+const pool=[...Array.from({length:8},(_,i)=>word('이단'+i,2)),...Array.from({length:8},(_,i)=>word('삼단'+i,3))];
+const upper=level=>selectDailyTargets(pool,{difficulty:level,words:{}},day,{reviewCount:0}).newWords.filter(w=>w.band===3).length;
+assert.equal(upper(2),0);assert.ok(upper(2.4)>0);
+const share=level=>Array.from({length:5},(_,i)=>realtimeTargetBand(level,i)).filter(b=>b>Math.floor(level)).length;
+assert.ok(share(2.9)>=4&&share(3)===0||share(3)<=1,'2.9 mostly band 3, 3.0 band 3');
+
+// Wiring: the estimate starts on account load, every first attempt updates it,
+// and rounds settle the grade through it.
+const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
+assert.ok(/if\(!c\.ability\)\{studyHistory\.ensureAbility\(c,today\(\)\);settledRecovery=true\}/.test(app));
+assert.ok(app.includes('studyHistory.observeAbility(child(),q.w,{...rec,firstToday,afterCard:!!q.needsCard},answerDay)'));
+assert.ok(app.includes('if(c.ability)return studyHistory.settleAbilityRound(c,results,day,options.lessonId);'));
+
+console.log('Ability model verified: start from recent accuracy (down only), first attempts of the day incl. reviews, guess-corrected choices, half credit with hints, symmetric step size, personal word difficulty, daily bounds, stable at ~80% success, parent/level resets, five-day grade, expected-success selection and smooth band mix.');

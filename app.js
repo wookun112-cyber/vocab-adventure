@@ -1,8 +1,7 @@
 import {AUTHORED_OWNER,AUTHORED_REVISION,authoredQuestionValid} from './lib/authored-policy.js';
 import {sentenceUseQuestionValid} from './lib/sentence-use-template.js';
 import {DELIVERY_POLICY,localPracticeQuestion} from './lib/local-delivery.js';
-import * as studyHistory from './lib/study-history.js';
-import {READING_EXPOSURE_POLICY,readingPassageById,prepareReadingExposure,prepareGuidedReading,chooseGuidedReading,chooseSupplementalReading,recordedExposure} from './lib/reading-exposure.js';
+import * as studyHistory from './lib/study-history.js';import {READING_EXPOSURE_POLICY,readingPassageById,prepareReadingExposure,prepareGuidedReading,chooseGuidedReading,chooseSupplementalReading,recordedExposure} from './lib/reading-exposure.js';
 import {DAILY_POLICY,MINIMUM_STUDY_POLICY,MINIMUM_STUDY_MS,minimumStudyReached,buildDailyPlan,usageCompleted,usageLessonComplete,nextUsagePlan,applyPendingReviewPolicy,masteryWork,masteryChoiceQuestion,masteryChoiceValid,spacedMasteryRetries} from './lib/daily-practice.js';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
 import {earlyCheckDue,recordEarlyCheck,EARLY_CHECK_LIMIT,spreadTie,copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,SENTENCE_MASTERY_POLICY,SENTENCE_MASTERY_SCHEDULE_REVISION,VOCABULARY_VARIETY_REVISION,diverseVocabulary,sentenceMasteryDue,sentenceMasterySchedule,scheduleSentenceMastery,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
@@ -424,21 +423,42 @@ function dailyRivalDifficulty(index,day=leagueDay()){
  return rankingDifficulty(clamp(base+wave,low,high));
 }
 function rivalDailyChange(index,day=leagueDay()){
- return Math.round((dailyRivalDifficulty(index,day)-dailyRivalDifficulty(index,day-1))*10)/10;
+ return rivalScore(index,day)-rivalScore(index,day-1);
 }
-const dailyChangeLabel=change=>change>0?'▲ '+change.toFixed(1)+' 상승':change<0?'▼ '+Math.abs(change).toFixed(1)+' 하락':'— 변동 없음';
+// Rank follows what was learned, not the difficulty of today's questions, so
+// an easier level never looks like a demotion. Points: each word met 1, a
+// sentence passed 3, the 14-day review passed +3, the monthly review passed
+// +5, and 2 for every study day. Earned points are never taken back.
+const LEAGUE_START_DAY=leagueDay(new Date('2026-10-05T00:00:00+09:00'));
+const MASTERY_RANK={scheduled:1,month:2,confirmed:3},MASTERY_POINTS=[0,3,6,11];
+function explorationScore(learner){
+ let score=2*(Number(learner?.learningDays)||0);
+ for(const st of Object.values(learner?.words||{})){
+  if(!st?.seen&&!st?.introducedAt)continue;
+  const peak=Math.max(Number(st.masteryPeak)||0,MASTERY_RANK[st.sentenceMastery?.stage]||0,st.usageConfirmedAt?1:0);
+  score+=1+MASTERY_POINTS[Math.min(3,peak)];
+ }
+ return score;
+}
+// Rivals collect points at a steady personal pace from the league start, with
+// a small daily wobble; the same date gives every device the same roster.
+function rivalScore(index,day=leagueDay()){
+ const elapsed=Math.max(0,day-LEAGUE_START_DAY+1.5*Math.sin((day+index*17)*2*Math.PI/(10+index%7)));
+ return Math.round(2.8*VIRTUAL_DIFFICULTIES[index]*elapsed);
+}
+const dailyChangeLabel=change=>change>0?'▲ '+change+'점':change<0?'▼ '+Math.abs(change)+'점':'— 변동 없음';
 let renderedLeagueDate='';
 const rankCaption=row=>(row.tied?'공동 ':'')+row.rank+'위';
 function explorationRanking(c=child(),profile=state.selected,day=leagueDay()){
  const familyIds=profile==='test'?['test']:['ayoung','inseong',...(profile==='guest'?['guest']:[])];
  const family=familyIds.map(id=>{
   const learner=id===profile?c:state.users[id];exploration(learner,id);
-  return {id,name:learner.name,characterId:learner.characterId,difficulty:rankingDifficulty(learner.leagueLevel??learner.difficulty),virtual:false,family:true,isMe:id===profile};
+  return {id,name:learner.name,characterId:learner.characterId,score:explorationScore(learner),difficulty:rankingDifficulty(learner.leagueLevel??learner.difficulty),virtual:false,family:true,isMe:id===profile};
  });
- const friends=VIRTUAL_NAMES.slice(0,100-family.length).map((name,i)=>({id:'virtual-'+i,name,characterId:CHARACTERS[(i*7+1)%CHARACTERS.length].id,difficulty:dailyRivalDifficulty(i,day),dailyChange:rivalDailyChange(i,day),virtual:true,family:false,isMe:false}));
- const rows=[...friends,...family].sort((a,b)=>b.difficulty-a.difficulty||Number(a.virtual)-Number(b.virtual)||a.id.localeCompare(b.id));
+ const friends=VIRTUAL_NAMES.slice(0,100-family.length).map((name,i)=>({id:'virtual-'+i,name,characterId:CHARACTERS[(i*7+1)%CHARACTERS.length].id,score:rivalScore(i,day),dailyChange:rivalDailyChange(i,day),virtual:true,family:false,isMe:false}));
+ const rows=[...friends,...family].sort((a,b)=>b.score-a.score||Number(a.virtual)-Number(b.virtual)||a.id.localeCompare(b.id));
  let rank=0;
- return rows.map((x,i)=>{if(!i||x.difficulty!==rows[i-1].difficulty)rank=i+1;return {...x,rank,tied:rows.some((r,j)=>j!==i&&r.difficulty===x.difficulty)}});
+ return rows.map((x,i)=>{if(!i||x.score!==rows[i-1].score)rank=i+1;return {...x,rank,tied:rows.some((r,j)=>j!==i&&r.score===x.score)}});
 }
 function awardRankEvolutions(rows){
  if(!canSaveLearning())return [];
@@ -472,7 +492,7 @@ function selectCharacter(id){
 function renderExploration(){
  if($('characterStatus'))$('characterStatus').textContent='';
  const date=new Date();renderedLeagueDate=leagueDate(date);
- const c=child(),rows=explorationRanking(c,state.selected,leagueDay(date)),me=rows.find(x=>x.isMe),ahead=rows.filter(x=>x.difficulty>me.difficulty).pop();
+ const c=child(),rows=explorationRanking(c,state.selected,leagueDay(date)),me=rows.find(x=>x.isMe),ahead=rows.filter(x=>x.score>me.score).pop();
  awardRankEvolutions(rows);const owned=evolutionState(c),awardedToday=owned.awardedAt&&leagueDate(new Date(owned.awardedAt))===renderedLeagueDate;
  const rowSvg=x=>characterSvg(x.characterId,x.virtual?evolutionForRank(x.rank):evolutionState(state.users[x.id]).equippedStage,x.virtual?{}:customization(state.users[x.id]).equipped);
  for(const id of ['ayoung','inseong','guest','test']){
@@ -480,12 +500,12 @@ function renderExploration(){
   for(const prefix of ['profileAvatar-','reportAvatar-'])if($(prefix+id))$(prefix+id).innerHTML=characterSvg(u.characterId,evolutionState(u).equippedStage,customization(u).equipped);
  }
  if($('explorerAvatar'))$('explorerAvatar').innerHTML=characterSvg(c.characterId,owned.equippedStage,customization(c).equipped);
- if($('explorerName'))$('explorerName').textContent=c.name+' · '+bandLabel(me.difficulty)+' 단계';
+ if($('explorerName'))$('explorerName').textContent=c.name+' · '+bandLabel(c.leagueLevel??c.difficulty)+' 단계';
  if($('explorerRank'))$('explorerRank').textContent='현재 '+rankCaption(me)+' / '+rows.length+'명';
- if($('rankDifficultyLabel'))$('rankDifficultyLabel').textContent='리그 등급 '+me.difficulty.toFixed(1)+' · 출제 난이도 '+c.difficulty.toFixed(1)+' · 학습용 추정값';
- const nextRank=ahead?1+rows.filter(x=>!x.isMe&&x.difficulty>ahead.difficulty).length:me.rank;
- const target=ahead?'리그 등급 '+ahead.difficulty.toFixed(1)+'에 도달하면 '+(me.rank-nextRank)+'계단 올라갈 수 있어요! '+ahead.name+'에게 도전해요.':'최상위 등급이에요! 새로운 문맥에서도 이해를 이어가요.';
- if($('rankDailyUpdate'))$('rankDailyUpdate').textContent=renderedLeagueDate.replaceAll('-','.')+' · 매일 자정에 새 등급 반영';
+ if($('rankDifficultyLabel'))$('rankDifficultyLabel').textContent='탐험 점수 '+me.score.toLocaleString()+'점 · 장기 등급 '+Number(c.leagueLevel??c.difficulty).toFixed(1)+' · 출제 실력 '+c.difficulty.toFixed(1)+' · 학습용 추정값';
+ const nextRank=ahead?1+rows.filter(x=>!x.isMe&&x.score>ahead.score).length:me.rank;
+ const target=ahead?'탐험 점수 '+(ahead.score-me.score+1).toLocaleString()+'점을 더 모으면 '+(me.rank-nextRank)+'계단 올라갈 수 있어요! '+ahead.name+'에게 도전해요.':'1위예요! 새로운 문맥에서도 이해를 이어가요.';
+ if($('rankDailyUpdate'))$('rankDailyUpdate').textContent=renderedLeagueDate.replaceAll('-','.')+' · 매일 자정에 친구 점수 반영';
  if($('rankTarget'))$('rankTarget').textContent=target;
  if($('characterTitle'))$('characterTitle').textContent=c.name+'의 캐릭터';
  if($('characterGrid'))$('characterGrid').innerHTML=CHARACTERS.map(a=>`<button type="button" class="character-choice${a.id===c.characterId?' selected':''}" data-character="${a.id}" aria-pressed="${a.id===c.characterId}">${characterSvg(a.id,owned.equippedStage,customization(c).equipped)}<strong>${a.name}</strong><small>${a.id===c.characterId?'선택됨':'선택하기'}</small></button>`).join('');
@@ -493,12 +513,12 @@ function renderExploration(){
  if($('evolutionGoal'))$('evolutionGoal').textContent=owned.unlockedStage===10?'10단계 보상을 모두 획득했어요!':(100-owned.unlockedStage*10)+'위 안에 들면 다음 진화형을 받아요.';
  if($('evolutionNotice')){$('evolutionNotice').textContent=awardedToday?'✨ 최고 '+owned.bestRank+'위 · 진화 '+owned.unlockedStage+'단계 '+EVOLUTION_FORMS[owned.unlockedStage-1].name+' 획득':'';$('evolutionNotice').classList.toggle('hidden',!awardedToday)}
  if($('evolutionGrid'))$('evolutionGrid').innerHTML=EVOLUTION_FORMS.map(form=>{const unlocked=form.stage<=owned.unlockedStage;return `<button type="button" class="evolution-form${unlocked?' unlocked':' locked'}${form.stage===owned.equippedStage?' equipped':''}" data-evolution="${form.stage}" ${unlocked?'':'disabled'} aria-pressed="${form.stage===owned.equippedStage}">${characterSvg(c.characterId,form.stage,customization(c).equipped)}<span class="evolution-range">${form.minRank}~${form.maxRank}위</span><strong>${form.stage}단계 · ${form.name}</strong><small>${form.feature}</small><b>${form.stage===owned.equippedStage?'사용 중':unlocked?'적용하기':'🔒 순위 보상'}</b></button>`}).join('');
- const card=x=>`<div class="podium-avatar">${rowSvg(x)}</div><span class="podium-place">${x.rank===1?'🥇':x.rank===2?'🥈':'🥉'} ${rankCaption(x)}</span><strong>${escapeHtml(x.name)}</strong><b>${bandLabel(x.difficulty)}</b><small>등급 ${x.difficulty.toFixed(1)}</small><small>진화 ${x.virtual?evolutionForRank(x.rank):evolutionState(state.users[x.id]).equippedStage}단계</small>${x.isMe?'<small>나</small>':x.family?'<small>가족</small>':''}`;
+ const card=x=>`<div class="podium-avatar">${rowSvg(x)}</div><span class="podium-place">${x.rank===1?'🥇':x.rank===2?'🥈':'🥉'} ${rankCaption(x)}</span><strong>${escapeHtml(x.name)}</strong><b>${x.score.toLocaleString()}점</b><small>진화 ${x.virtual?evolutionForRank(x.rank):evolutionState(state.users[x.id]).equippedStage}단계</small>${x.isMe?'<small>나</small>':x.family?'<small>가족</small>':''}`;
  if($('rankPodium'))$('rankPodium').innerHTML=[rows[1],rows[0],rows[2]].map(x=>`<div class="podium place-${x.rank}">${card(x)}</div>`).join('');
- if($('rankFamilyOverview'))$('rankFamilyOverview').innerHTML=rows.filter(x=>['ayoung','inseong'].includes(x.id)).sort((a,b)=>a.id.localeCompare(b.id)).map(x=>`<div class="rank-family-card${x.isMe?' selected':''}"><div class="rank-avatar">${rowSvg(x)}</div><div><strong>${escapeHtml(x.name)}</strong><b>${rankCaption(x)}</b><small>${bandLabel(x.difficulty)} · 등급 ${x.difficulty.toFixed(1)}</small></div></div>`).join('');
- if($('rankMySummary'))$('rankMySummary').innerHTML=`<div class="rank-avatar">${characterSvg(c.characterId,owned.equippedStage,customization(c).equipped)}</div><div><strong>${escapeHtml(c.name)} · ${rankCaption(me)}</strong><p>${escapeHtml(target)}</p></div><span class="level-badge">${bandLabel(me.difficulty)}<small>등급 ${me.difficulty.toFixed(1)}</small></span>`;
+ if($('rankFamilyOverview'))$('rankFamilyOverview').innerHTML=rows.filter(x=>['ayoung','inseong'].includes(x.id)).sort((a,b)=>a.id.localeCompare(b.id)).map(x=>`<div class="rank-family-card${x.isMe?' selected':''}"><div class="rank-avatar">${rowSvg(x)}</div><div><strong>${escapeHtml(x.name)}</strong><b>${rankCaption(x)}</b><small>탐험 점수 ${x.score.toLocaleString()}점</small></div></div>`).join('');
+ if($('rankMySummary'))$('rankMySummary').innerHTML=`<div class="rank-avatar">${characterSvg(c.characterId,owned.equippedStage,customization(c).equipped)}</div><div><strong>${escapeHtml(c.name)} · ${rankCaption(me)}</strong><p>${escapeHtml(target)}</p></div><span class="level-badge">${me.score.toLocaleString()}<small>탐험 점수</small></span>`;
  renderCustomization();
- if($('rankList'))$('rankList').innerHTML=rows.map(x=>`<li class="rank-row${x.family?' rank-family':''}${x.isMe?' rank-me':''}" data-rank-profile="${x.id}"><span class="rank-number">${x.rank}${x.tied?'<small>공동</small>':''}</span><div class="rank-avatar">${rowSvg(x)}</div><div class="rank-name"><strong>${escapeHtml(x.name)}</strong><small class="${x.virtual?'rank-change '+(x.dailyChange>0?'up':x.dailyChange<0?'down':'steady'):''}">${x.virtual?dailyChangeLabel(x.dailyChange):(x.isMe?'나 · ':'가족 · ')+'회차 성과 기반 등급'}</small></div><span class="level-badge">${bandLabel(x.difficulty)}<small>등급 ${x.difficulty.toFixed(1)}</small></span></li>`).join('');
+ if($('rankList'))$('rankList').innerHTML=rows.map(x=>`<li class="rank-row${x.family?' rank-family':''}${x.isMe?' rank-me':''}" data-rank-profile="${x.id}"><span class="rank-number">${x.rank}${x.tied?'<small>공동</small>':''}</span><div class="rank-avatar">${rowSvg(x)}</div><div class="rank-name"><strong>${escapeHtml(x.name)}</strong><small class="${x.virtual?'rank-change '+(x.dailyChange>0?'up':x.dailyChange<0?'down':'steady'):''}">${x.virtual?dailyChangeLabel(x.dailyChange):(x.isMe?'나 · ':'가족 · ')+'익힌 어휘·문장·복습 점수'}</small></div><span class="level-badge">${x.score.toLocaleString()}<small>점</small></span></li>`).join('');
 }
 
 const freshChild=name=>({
@@ -540,8 +560,9 @@ async function cloudLoad(account=authUser?.id,epoch=authEpoch,options={}){
  const recovered=mergeLearnerCheckpoints();
  let settledRecovery=false;
  if(!session)for(const c of Object.values(state.users))settledRecovery=settleReachedStudyDays(c.activeLesson)||settledRecovery;
- // Bring an over-hard task level back to what recent answers support.
- if(!session)for(const c of Object.values(state.users))settledRecovery=!!studyHistory.calibrateTaskLevel(c,today())||settledRecovery;
+ // Start the ability estimate once, from the level recent answers were given
+ // at and how often they were right.
+ if(!session)for(const c of Object.values(state.users))if(!c.ability){studyHistory.ensureAbility(c,today());settledRecovery=true}
  localSave();
  let flushed=true;
  if(!data?.state||recovered||settledRecovery){
@@ -1439,7 +1460,7 @@ function settleTimeLimitedSession(active=session,day=today()){
  if((c.lastStudyDate||c.lastDate)!==day&&!c.sessions.some(row=>row.date===day)){c.learningDays=(c.learningDays||0)+1;c.lastStudyDate=[c.lastStudyDate||c.lastDate||'',day].sort().at(-1)}
  // Settle earned ability, never manufacture word mastery or a completion bonus.
  if(active.adaptation)active.adaptation.startLeague=Number(c.leagueLevel??c.difficulty);
- if(!(c.levelAdjustmentHistory||[]).some(row=>row.date>day)){updateLearningLevels(c,r,day,{lessonId:id,active});studyHistory.calibrateTaskLevel(c,day)}
+ if(!(c.levelAdjustmentHistory||[]).some(row=>row.date>day))settleLevels(c,r,day,{lessonId:id,active});
  c.sessions.unshift({lessonId:id,sourceLessonId:active.lessonId,date:day,mode:active.mode,status:'time_limit',
   score:r.length?Math.round(r.reduce((sum,x)=>sum+(x.credit??resultCredit(x.result)),0)/r.length*100):null,
   total:r.length,good:r.filter(x=>x.credit>=1).length,wrong:r.filter(x=>x.credit===0).length,
@@ -1779,8 +1800,13 @@ function applyResult(q,result,feedback,normalized='',meta={}){
  session.results.push(rec);
  if(rec.gradingJobId&&child().ungradedSubmissions?.some(job=>job.id===rec.gradingJobId))
   child().ungradedSubmissions=child().ungradedSubmissions.filter(job=>job.id!==rec.gradingJobId);
- const levelCheck=!minimumPractice&&session.model===LEARNING_MODEL&&session.preparation?observeRealtimeLevel(child(),session):null;
- if(levelCheck?.change){
+ // Every first attempt of the day is evidence, reviews and short checks included;
+ // the answer right after a new word's card and retries after feedback are not.
+ const abilityStep=!minimumPractice&&!delayed&&session.mode!=='level'&&session.model===LEARNING_MODEL?
+  studyHistory.observeAbility(child(),q.w,{...rec,firstToday,afterCard:!!q.needsCard},answerDay):null;
+ if(abilityStep)rec.abilityEvidence={expected:abilityStep.expected,score:abilityStep.score,from:abilityStep.from,to:abilityStep.to};
+ const levelCheck=!minimumPractice&&!child().ability&&session.model===LEARNING_MODEL&&session.preparation?observeRealtimeLevel(child(),session):null;
+ if(session.preparation&&(levelCheck?.change||abilityStep&&abilityStep.from!==abilityStep.to)){
   for(const plan of session.preparation.plans)if(child().words[plan.w.w]?.seen||child().words[plan.w.w]?.introducedAt||plan.realtimeProbe)plan.realtimeLevelPolicy=REALTIME_LEVEL_POLICY;
   $('difficulty').textContent='출제 난이도 '+child().difficulty.toFixed(1)+' · 어휘 '+vocabularyBand(q.w)+'단계';
  }
@@ -2362,9 +2388,16 @@ async function nextQuestion(){
    if(session===active){active.waitingForQuestions=false;$('next').disabled=false;$('next').textContent=oldText}
  }
 }
+// With the ability estimate running, the round only settles the slow long-term
+// grade; older learners without it keep the previous rules.
+function settleLevels(c,results,day,options){
+ if(c.ability)return studyHistory.settleAbilityRound(c,results,day,options.lessonId);
+ const adjustment=updateLearningLevels(c,results,day,options);studyHistory.calibrateTaskLevel(c,day);return adjustment;
+}
 function levelAdjustmentLabel(c){
  const a=c.lastLevelAdjustment;
  if(a?.policy==='parent-difficulty-adjustment-12.16.11')return '보호자 설정 · 출제 난이도 '+a.from.toFixed(1)+' → '+a.to.toFixed(1)+' · '+a.reason;
+ if(a?.policy===studyHistory.ABILITY_POLICY)return '장기 등급 '+a.from.toFixed(1)+' → '+a.to.toFixed(1)+' · 출제 실력 추정 '+Number(a.taskLevelNext).toFixed(1)+(a.samples?' · 첫 시도 '+a.samples+'개, 정답 '+a.score+'% (예상 '+a.expected+'%)':'')+' · '+a.reason;
  if(![SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY].includes(a?.policy))return '';
  const change=a.change>0?'+'+a.change.toFixed(1):a.change<0?a.change.toFixed(1):'유지';
  return '등급 '+a.from.toFixed(1)+' → '+a.to.toFixed(1)+' ('+change+')'+(a.score==null?'':' · 회차 평가 '+a.score+'%')+' · '+a.reason;
@@ -2959,7 +2992,7 @@ function completeStudyRound(reason='completed'){
  recordStudyCheckpoint(active,true);active.completed=true;
  const r=active.results.filter(isVocabularyResult),total=r.length,good=r.filter(x=>x.credit>=1).length,wrong=r.filter(x=>x.credit===0).length;
  if((c.lastStudyDate||c.lastDate)!==today()){c.learningDays++;c.lastStudyDate=today()}
- c.lastDate=today();updateLearningLevels(c,r,today(),{lessonId:active.lessonId,active});studyHistory.calibrateTaskLevel(c,today());
+ c.lastDate=today();settleLevels(c,r,today(),{lessonId:active.lessonId,active});
  const readingAnswers=[active.readingPractice,...(active.supplementalReadings||[])].flatMap(p=>p?.answers||[]);
  const contextual=r.filter(result=>result.freshChoiceContext);
  const freshReading=[active.readingPractice,...(active.supplementalReadings||[])].filter(p=>p?.firstExposure).flatMap(p=>p.answers||[]);
@@ -3013,7 +3046,7 @@ function finishSession(){
  if(session.mode!=='level'){
    if((c.lastStudyDate||c.lastDate)!==today()){c.learningDays++;c.lastStudyDate=today()}
    if(session.mode==='daily'&&session.results.length>=session.target&&session.introDone)c.lastDate=today();
-   updateLearningLevels(c,r,today(),{lessonId:session.lessonId,active:session});studyHistory.calibrateTaskLevel(c,today());
+   settleLevels(c,r,today(),{lessonId:session.lessonId,active:session});
    c.sessions.unshift({lessonId:session.lessonId,date:today(),mode:session.mode,score,total,good,wrong,skipped,difficulty:c.difficulty,model:session.model,activeMinutes:Math.round(activeTime()/6000)/10,recognition:r.filter(x=>x.type.startsWith('mc_')).length,recall:r.filter(x=>x.evidence?.kind==='recall').length,use:r.filter(x=>x.evidence?.kind==='use').length,levelAdjustment:c.lastLevelAdjustment});
    c.sessions=c.sessions.slice(0,60);
  }else{
@@ -3027,6 +3060,8 @@ function finishSession(){
    c.leagueLevel=c.difficulty;
    // Starting-level diagnostic establishes a new long-term baseline.
    c.baselineDifficulty=c.difficulty;
+   // A completed level check restarts the ability estimate at its result.
+   if(c.ability)Object.assign(c.ability,{theta:Math.round(c.difficulty*10)/10,exact:c.difficulty,dayStart:c.difficulty,day:today(),closes:{[today()]:Math.round(c.difficulty*10)/10}});
    c.stableBaselineAnchor={day:today(),start:c.difficulty,gradeMarker:c.gradeBackfill?.id||null,policy:STABLE_BASELINE_POLICY};
    c.lastLevelAdjustment={policy:SESSION_LEVEL_POLICY,lessonId:session.lessonId,date:today(),samples:total,total,score:null,from:previousGrade,to:c.difficulty,change:Math.round((c.difficulty-previousGrade)*10)/10,reason:'시작 수준 확인 결과를 적용했어요.'};
  }
@@ -3236,14 +3271,20 @@ function renderReport(){
  $('reportTitle').textContent=c.name+' 부모 리포트';document.querySelectorAll('[data-report-profile]').forEach(b=>b.classList.toggle('active',b.dataset.reportProfile===reportId));
  const metric=(label,x,description)=>`<div class="evidence-card"><span>${label}</span><strong>${x.percent==null?'기록 대기':x.percent+'%'}</strong><small>${x.attempts?x.success+'/'+x.attempts+'회 · ':''}${description}</small></div>`;
  renderStudyHistory(reportId);
- $('reportBody').innerHTML=`<div class="grid4"><div class="stat"><strong>${studied.length}</strong><span>학습 단어</span></div><div class="stat"><strong>${stats.mastered}</strong><span>장기 확인 단어</span></div><div class="stat"><strong>${c.difficulty.toFixed(1)}</strong><span>현재 문제 난이도</span></div><div class="stat"><strong>${stableBaselineLevel(c).toFixed(1)}</strong><span>장기 기준·리그 등급</span></div></div>
- <div class="card"><h3>승급 평가 · 최근 학습</h3><div class="evidence-grid">
+ $('reportBody').innerHTML=`<div class="grid4"><div class="stat"><strong>${studied.length}</strong><span>학습 단어</span></div><div class="stat"><strong>${stats.mastered}</strong><span>장기 확인 단어</span></div><div class="stat"><strong>${c.difficulty.toFixed(1)}</strong><span>현재 문제 난이도</span></div><div class="stat"><strong>${stableBaselineLevel(c).toFixed(1)}</strong><span>장기 등급</span></div></div>
+ ${c.ability?`<div class="card"><h3>실력 추정 · 최근 학습</h3><div class="evidence-grid">
+ <div class="evidence-card"><span>지금 출제 실력</span><strong>${Number(c.ability.theta).toFixed(1)}</strong><small>첫 시도 ${Math.max(0,c.ability.n-20)}개 반영</small></div>
+ <div class="evidence-card"><span>최근 회차 첫 시도</span><strong>${c.lastLevelAdjustment?.policy===studyHistory.ABILITY_POLICY&&c.lastLevelAdjustment.samples?c.lastLevelAdjustment.score+'%':'기록 대기'}</strong><small>${c.lastLevelAdjustment?.policy===studyHistory.ABILITY_POLICY&&c.lastLevelAdjustment.samples?'예상 '+c.lastLevelAdjustment.expected+'% · '+c.lastLevelAdjustment.samples+'개':'회차를 마치면 표시돼요'}</small></div>
+ <div class="evidence-card"><span>장기 등급</span><strong>${Number(c.leagueLevel??c.ability.theta).toFixed(1)}</strong><small>최근 5학습일 실력 평균</small></div>
+ <div class="evidence-card"><span>전체 채점 정답률</span><strong>${lastDay?.accuracy==null?'기록 대기':lastDay.accuracy+'%'}</strong><small>반복·도움 학습 포함</small></div>
+ </div>${c.ability.start?`<p class="muted">${escapeHtml(c.ability.start.day+' 새 실력 추정 시작: 그때 출제 난이도 '+Number(c.ability.start.from).toFixed(1)+(c.ability.start.accuracy==null?'':', 최근 정답률 '+c.ability.start.accuracy+'%')+'를 반영해 시작했어요.')}</p>`:''}
+ <p class="muted">그날 각 어휘를 처음 푼 답마다 예상 정답률과 비교해 실력을 올리거나 같은 크기로 내려요. 출제는 예상 정답률이 약 78%인 어휘를 우선 골라요. 14일 뒤·한 달 뒤 문장 복습 일정은 실력 추정과 상관없이 유지합니다.</p></div>`:`<div class="card"><h3>승급 평가 · 최근 학습</h3><div class="evidence-grid">
  <div class="evidence-card"><span>전체 채점 정답률</span><strong>${lastDay?.accuracy==null?'기록 대기':lastDay.accuracy+'%'}</strong><small>반복·도움 학습 포함</small></div>
  <div class="evidence-card"><span>독립 평가 정답률</span><strong>${hasPromotion?firstScore+'%':'새 기록 대기'}</strong><small>${hasPromotion?assessment.independentlyCorrect+'/'+assessment.samples+'개 · 첫 평가 어휘':'이후 완료하는 학습부터 계산'}</small></div>
  <div class="evidence-card"><span>상위 단계 도전</span><strong>${hasPromotion?assessment.upperCorrect+'/'+assessment.upperAttempts+'개':'새 기록 대기'}</strong><small>3개 이상 도전 · 2개 이상 성공</small></div>
  <div class="evidence-card"><span>현재 장기 등급</span><strong>${stableBaselineLevel(c).toFixed(1)}</strong><small>하루 +0.3 · 특별 조건 최대 +0.4</small></div>
  </div><p class="muted">${escapeHtml(nextPromotion)} ${hasPromotion?'평가일 '+escapeHtml(assessment.date||'')+' · '+escapeHtml(assessment.reason||''):''}</p>
- <p class="muted">70%대부터 상위 단계 통과 시 승급을 고려하고, 80% 이상에서는 적극적으로 올려요. 상위 단계에서 몇 문제를 틀렸다고 바로 장기 등급을 낮추지 않으며 14일 뒤·한 달 뒤 문장 복습도 유지합니다.</p></div>
+ <p class="muted">70%대부터 상위 단계 통과 시 승급을 고려하고, 80% 이상에서는 적극적으로 올려요. 상위 단계에서 몇 문제를 틀렸다고 바로 장기 등급을 낮추지 않으며 14일 뒤·한 달 뒤 문장 복습도 유지합니다.</p></div>`}
  <div class="card"><h3>처음 보는 연결 지문</h3><p class="muted">${readingAnswered?'최근 첫 풀이 '+readingCorrect+'/'+readingAnswered+'문제 · '+Math.round(readingCorrect/readingAnswered*100)+'%':'처음 보는 연결 지문을 풀면 결과가 여기에 표시돼요.'}</p></div>
  <div class="card"><h3>새 문맥 첫 시도 정답률</h3><p class="muted">${freshContext.attempts?Math.round(freshContext.correct/freshContext.attempts*100)+'% · 정답 '+freshContext.correct+' / '+freshContext.attempts+'문제 (최근 5회차)':'새 문맥 문제를 풀면 결과가 기록돼요.'}</p></div>
  <div class="card"><h3>교과서 어휘 지연 회상</h3><p class="muted">${textbookChecks.attempts?textbookChecks.success+'/'+textbookChecks.attempts+'회 · '+Math.round(textbookChecks.success/textbookChecks.attempts*100)+'%':'예정 복습에서 직접 답하면 결과가 여기에 표시돼요.'}</p></div>

@@ -32,7 +32,7 @@
     <div class="row"><div id="explorerAvatar" class="explorer-avatar"></div><div class="explorer-details"><div class="eyebrow">나의 학습 등급</div><h2 id="explorerName"></h2><span id="explorerRank" class="tag"></span><small id="homeStars" class="home-stars"></small></div><button data-go="characters" class="secondary">진화·꾸미기</button></div>
     <div class="evolution-status"><strong id="evolutionSummary"></strong><small id="evolutionGoal"></small></div><p id="evolutionNotice" class="evolution-notice hidden" role="status" aria-live="polite"></p>
     <p id="rankDifficultyLabel" class="muted"></p>
-    <p id="rankTarget" class="rank-target"></p><button data-go="ranking" class="primary wide">🏆 학습 등급 순위표</button>
+    <p id="rankTarget" class="rank-target"></p><button data-go="ranking" class="primary wide">🏆 탐험 점수 순위표</button>
   </div>
   <div class="card install"><div><strong>태블릿에 앱으로 설치</strong><small class="muted" id="installHint">브라우저 메뉴에서 홈 화면에 추가할 수 있어요.</small></div><button id="installBtn" class="secondary">설치</button></div>
   <div class="grid4">
@@ -151,12 +151,12 @@
   <h3>함께 탐험할 캐릭터</h3><p id="characterStatus" class="character-status" role="status" aria-live="polite"></p><div id="characterGrid" class="character-grid"></div>
 </section>
 <section id="ranking" class="screen">
-  <div class="row between"><div><div class="eyebrow">한 계단씩, 나의 속도로</div><h2>학습 등급 순위표</h2></div><button data-go="home" class="ghost">홈</button></div>
-  <p class="league-note">아영과 인성이 함께하는 100명 리그예요. 문맥을 이해하고 학습 등급을 높여 앞선 친구들에게 도전해요.</p>
+  <div class="row between"><div><div class="eyebrow">한 계단씩, 나의 속도로</div><h2>탐험 점수 순위표</h2></div><button data-go="home" class="ghost">홈</button></div>
+  <p class="league-note">아영과 인성이 함께하는 100명 리그예요. 어휘를 익히고 문장 복습을 통과해 탐험 점수를 모아 앞선 친구들에게 도전해요.</p>
   <p id="rankDailyUpdate" class="rank-daily-update" aria-live="polite"></p>
   <div id="rankPodium" class="rank-podium"></div><div id="rankFamilyOverview" class="rank-family-overview" aria-label="아영과 인성 순위"></div><div id="rankMySummary" class="card rank-summary" aria-live="polite"></div>
-  <details class="card ranking-rules"><summary>순위는 어떻게 정하나요?</summary><p class="muted" data-policy-copy="level">학습 중 난이도를 조정하고 회차 완료 때 순위에 반영합니다.</p><p class="muted">현재 문제 난이도는 곧바로 조절하지만 장기 기준 난이도와 순위는 독립 평가와 상위 단계 도전 결과에 따라 하루 최대 +0.3, 뛰어난 성과일 때 +0.4까지 올려요. 하향은 반복된 의미 이해 실패를 확인한 뒤 신중하게 적용해요. 기존 등급과 획득한 진화형은 보관합니다. 등급은 게임용 학습 추정값으로, 공인 어휘력 점수나 실제 학년을 뜻하지 않아요.</p><p class="muted">리그 친구들의 등급은 매일 조금씩 오르거나 내려가고, 유지되는 날도 있어요. ▲·▼ 표시는 어제와 비교한 등급 변화예요. 하루 안에는 같은 친구 등급을 보여줘요.</p><p class="muted">순위 10명 단위로 캐릭터 진화형을 받아요. 91~100위는 1단계, 1~10위는 10단계예요. 한 번 받은 진화형은 순위가 내려가도 보관돼요. 캐릭터 선택에서 획득한 형태를 적용할 수 있어요.</p></details>
-  <ol id="rankList" class="rank-list" aria-label="100명 전체 학습 난이도 순위"></ol>
+  <details class="card ranking-rules"><summary>순위는 어떻게 정하나요?</summary><p class="muted">순위는 문제 난이도가 아니라 탐험 점수로 정해요. 처음 익힌 어휘 1점, 문장 만들기 통과 3점, 14일 뒤 문장 복습 통과 3점, 한 달 뒤 문장 복습 통과 5점, 학습한 날 2점이에요. 모은 점수는 줄어들지 않아요.</p><p class="muted">문제 난이도는 실력에 맞게 오르내리지만 순위에는 영향을 주지 않아요. 쉬운 문제로 바뀌어도 점수와 진화형은 그대로예요.</p><p class="muted">리그 친구들도 매일 자기 속도로 점수를 모아요. ▲ 표시는 어제보다 늘어난 점수예요. 하루 안에는 같은 친구 점수를 보여줘요.</p><p class="muted">순위 10명 단위로 캐릭터 진화형을 받아요. 91~100위는 1단계, 1~10위는 10단계예요. 한 번 받은 진화형은 순위가 내려가도 보관돼요. 캐릭터 선택에서 획득한 형태를 적용할 수 있어요.</p></details>
+  <ol id="rankList" class="rank-list" aria-label="100명 전체 탐험 점수 순위"></ol>
 </section>
 
 <section id="wordbook" class="screen">
