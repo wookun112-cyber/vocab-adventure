@@ -29,8 +29,11 @@ assert.equal(studyBudget(learner,today).due,3);
 const packet=await prepare({account:AUTHORED_OWNER,profile:'test',learner,curriculum},'test',undefined,
  async (_name,args)=>{assert.equal(args.p_failed,false);return true},{guided:true,mastery:true});
 assert.equal(packet.masteryPolicy,SENTENCE_MASTERY_POLICY);
-assert.deepEqual(new Set(packet.baseWords.map(w=>w.w)),new Set([first,second,due]));
-assert.equal(packet.ready.length,3);
+const baseNames=new Set(packet.baseWords.map(w=>w.w));
+for(const expected of [first,second,due])assert.ok(baseNames.has(expected),'due review included: '+expected);
+for(const excluded of [future,confirmed])assert.ok(!baseNames.has(excluded),'future/confirmed excluded: '+excluded);
+assert.equal(packet.newWords.length,3,'adaptive mastery new-word count applies even when guided=true');
+assert.equal(packet.ready.length,packet.plans.length);
 assert.ok(new Set(packet.supplementalChoices.map(q=>q.w.cat)).size>=3);
 assert.ok(packet.supplementalChoices.every(q=>q.ctx&&q.opts.length>0&&catalog[q.w.w]));
 
@@ -52,7 +55,7 @@ assert.equal(diverseVocabulary(sameTopic,{words:{관찰:{lastChoiceAt:2},실험:
 assert.equal(diverseVocabulary(sameTopic,{words:{관찰:{lastChoiceAt:2}}},1,[sameTopic[0]])[0].w,'실험');
 
 const round={masteryPolicy:SENTENCE_MASTERY_POLICY,guidedPolicy:packet.guidedPolicy,roundPolicy:ROUND_POLICY,mode:'daily',
- baseWords:packet.baseWords,plans:packet.plans.map(p=>p.w.w===due?{...p,masteryDeferred:true}:p),results:[]};
+ baseWords:packet.baseWords.filter(w=>[first,second,due].includes(w.w)),plans:packet.plans.filter(p=>[first,second,due].includes(p.w.w)).map(p=>p.w.w===due?{...p,masteryDeferred:true}:p),results:[]};
 const attempt=(word,type,credit,answeredAt,extra={})=>({word,type,credit,contextSuccess:credit===1,answeredAt,masteryKind:type==='subjective_use'?'sentence':'choice',...extra});
 round.results.push(attempt(first,'mc_usage',0,1),attempt(second,'mc_usage',1,2));
 assert.deepEqual(masteryWork(round).choice,[first]);

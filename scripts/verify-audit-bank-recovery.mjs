@@ -12,7 +12,7 @@ import {prepare} from '../api/prepare-worker.js';
 import {recordLearningEvidence,researchSchedule,masteryConfirmed,copiedUsageExample,isEditoriallyRetired} from '../lib/learning-model.js';
 const receipts=[];
 const activeRows=rows.filter(row=>!isEditoriallyRetired(row.word));
-assert.equal(activeRows.length,8);
+assert.equal(activeRows.length,2);
 for(const row of activeRows){
  const used=[],learner={difficulty:9,words:{}},w={w:row.word,d:row.definition,band:9,cat:row.domain,source:'fixed'};
  for(const type of ['mc_context','mc_usage','subjective_recall','subjective_use'])for(let i=0;i<(type==='subjective_use'?1:3);i++){

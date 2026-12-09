@@ -4,7 +4,7 @@ import {DELIVERY_POLICY,localPracticeQuestion} from './lib/local-delivery.js';
 import * as studyHistory from './lib/study-history.js';import {READING_EXPOSURE_POLICY,readingPassageById,prepareReadingExposure,prepareGuidedReading,chooseGuidedReading,chooseSupplementalReading,recordedExposure} from './lib/reading-exposure.js';
 import {DAILY_POLICY,MINIMUM_STUDY_POLICY,MINIMUM_STUDY_MS,minimumStudyReached,buildDailyPlan,usageCompleted,usageLessonComplete,nextUsagePlan,applyPendingReviewPolicy,masteryWork,masteryChoiceQuestion,masteryChoiceValid,spacedMasteryRetries} from './lib/daily-practice.js';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
-import {weeklyDelayedRecall,BACKLOG_LIGHT,sentenceScaffold,reviewBacklog,predictedRecall,wordDifficulty,DAILY_EXPOSURE_CAP,earlyCheckDue,recordEarlyCheck,EARLY_CHECK_LIMIT,spreadTie,copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,SENTENCE_MASTERY_POLICY,SENTENCE_MASTERY_SCHEDULE_REVISION,VOCABULARY_VARIETY_REVISION,diverseVocabulary,sentenceMasteryDue,sentenceMasterySchedule,scheduleSentenceMastery,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
+import {adaptiveNewCount,weeklyDelayedRecall,BACKLOG_LIGHT,sentenceScaffold,reviewBacklog,predictedRecall,wordDifficulty,DAILY_EXPOSURE_CAP,earlyCheckDue,recordEarlyCheck,EARLY_CHECK_LIMIT,spreadTie,copiedUsageExample,SENTENCE_CYCLE_POLICY,CORRECT_COOLDOWN_POLICY,wordOnCooldown,applyCorrectCooldown,GUIDED_LEARNING_POLICY,guidedStudyBudget,LEARNING_MODEL,QUESTION_POLICY,LEARNING_TYPES,LEARNING_LABELS,STAGE_LABELS,learningDay,dateAfter,daysBetween,studyBudget,buildLearningPlan,masteryConfirmed,recordLearningEvidence,researchSchedule,updateLearningLevels,SESSION_LEVEL_POLICY,REALTIME_LEVEL_POLICY,initRealtimeLevel,observeRealtimeLevel,realtimeTargetBand,reconcileLevelBackfill,presentWrittenQuestion,sentenceWritingTask,sentenceSenseCue,SENTENCE_MASTERY_POLICY,SENTENCE_MASTERY_SCHEDULE_REVISION,VOCABULARY_VARIETY_REVISION,diverseVocabulary,sentenceMasteryDue,sentenceMasterySchedule,scheduleSentenceMastery,summarizeEvidence,isLearningTarget,selectLevelReviews,selectDailyTargets,COVERAGE_POLICY,RETENTION_POLICY,isCoveragePlan,lowerVocabularyBacklog,vocabularyUsageConfirmed,syncUnfinishedUsage,SELECTION_POLICY,inTargetBand,calibratedWord,vocabularyBand,REVIEW_POLICY,MIN_VOCABULARY_BAND,VOCABULARY_POLICY,isRetiredVocabulary,isRecordedVocabulary,ESSENTIAL_VOCABULARY,sinoKoreanMeaning,sinoKoreanConnection,STABLE_BASELINE_POLICY,stableBaselineLevel,vocabularyMasteryStatus,curriculumMasterySummary} from './lib/learning-model.js';
 const SUPABASE_URL='https://qhqumfgbbsurgmlpyira.supabase.co';
 const SUPABASE_KEY='sb_publishable_c7R0cHF0-lY7D7MA9xJoog_x6BLpUMN';
 const AUTH_LOGIN_TIMEOUT_MS=12000;
@@ -1912,7 +1912,7 @@ function applyResult(q,result,feedback,normalized='',meta={}){
  $('feedback').classList.remove('hidden');$('next').classList.remove('hidden');$('submit').classList.add('hidden');$('hint').classList.add('hidden');
  renderSinoMeaning('wordRootHint',null);renderSinoMeaning('wordRootFeedback',q.w.w,'feedback');
  checkpointSession();localSave();cloudSave();
- if(levelCheck?.change)prefetchStudyTopups(session);
+ if(levelCheck?.change||abilityStep&&abilityStep.from!==abilityStep.to)prefetchStudyTopups(session);
 }
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 function showHint(){
@@ -2708,17 +2708,18 @@ function prepareMasteryRound(p,learner){
  const day=today(),assigned=new Set(p.plans.map(plan=>plan.w.w));
  const due=dueMasteryWords(learner,day).filter(w=>!assigned.has(w.w));
  const plans=p.plans.slice(),ready=new Map(p.ready);
- const practicePool=[...(p.practicePool||[]),...(p.supplementalChoices||[])];
+ const practicePool=[...(p.practicePool||[]),...(p.supplementalChoices||[]),...(p.spareChoices||[])];
  const source={...p,ready,practicePool};
  const replacements=new Map(),additions=[];
  for(const [i,original] of p.plans.entries()){
   const oldQuestion=ready.get(i);
   if(original.review&&sentenceMasteryDue(learner.words[original.w.w],day)){
-   plans[i]={...original,masteryKind:'sentence',masteryDeferred:true};continue;
+   const plan=masteryPlan(original.w,i,'sentence',{masteryDeferred:true,masteryRecheck:true});
+   plans[i]=plan;ready.set(i,localPracticeQuestion(plan,learner));continue;
   }
   const word=original.review&&due[0]&&!original.carryoverPolicy&&!original.coveragePolicy?due.shift():null;
   if(word){
-   const plan=masteryPlan(word,i,'sentence',{masteryDeferred:true});
+   const plan=masteryPlan(word,i,'sentence',{masteryDeferred:true,masteryRecheck:true});
    const question=localPracticeQuestion(plan,learner);
    plans[i]=plan;ready.set(i,question);replacements.set(original.w.w,word);
    continue;
@@ -2732,7 +2733,7 @@ function prepareMasteryRound(p,learner){
  }
  const dueSentences=plans.filter(plan=>plan.masteryKind==='sentence').length;
  for(const word of due.slice(0,Math.max(0,MASTERY_DUE_SENTENCES-dueSentences))){
-  const plan=masteryPlan(word,plans.length+additions.length,'sentence',{masteryDeferred:true});
+  const plan=masteryPlan(word,plans.length+additions.length,'sentence',{masteryDeferred:true,masteryRecheck:true});
   ready.set(Number(plan.id),localPracticeQuestion(plan,learner));additions.push(plan);
  }
  // Daily order: short recall of recently finished words, due sentence reviews,
@@ -2758,7 +2759,7 @@ function prepareMasteryRound(p,learner){
  p.queue.length=0;
  p.notify();
 }
-const BACKLOG_RECALL_OFFSET=.3,BACKLOG_RECALL_MIN=.6,CHALLENGE_MIN=2,CHALLENGE_EVERY=4,CHALLENGE_MAX=6,CHALLENGE_ABOVE=[.5,1.2];
+const BACKLOG_RECALL_OFFSET=.3,BACKLOG_RECALL_MIN=.6,CHALLENGE_MIN=2,CHALLENGE_EVERY=4,CHALLENGE_MAX=6,CHALLENGE_ABOVE=[.5,1.5];
 function earlyCheckWords(learner,day,taken=new Set()){
  return WORDS.filter(w=>isLearningTarget(w)&&w.d?.trim()&&!taken.has(w.w)&&earlyCheckDue(learner.words[w.w],day))
   .sort((a,b)=>(earlyCheckDue(learner.words[a.w],day).kind==='d1'?0:1)-(earlyCheckDue(learner.words[b.w],day).kind==='d1'?0:1)||
@@ -2812,6 +2813,12 @@ function appendMasteryStep(active,elapsed,whileGrading=false){
    return !used.has(word.w)&&word.d?.trim()&&isLearningTarget(word)&&!st?.seen&&!st?.introducedAt&&b>=level+CHALLENGE_ABOVE[0]&&b<=level+CHALLENGE_ABOVE[1];
   });
   const preceding=p.plans.map(plan=>plan.w);
+  const approved=new Set((p.practicePool||[]).filter(q=>q.opts?.length&&q.ctx?.trim()).map(q=>q.w.w));
+  for(const word of diverseVocabulary(eligible.filter(w=>approved.has(w.w)),c,12,preceding,active.lessonId+':challenge')){
+   const plan=masteryPlan(word,p.plans.length,'choice',{challenge:true,masteryExtra:true});
+   const candidate=chooseMasteryChoice(p,plan,c,true);
+   if(candidate){add(candidate);return true}
+  }
   for(const word of diverseVocabulary(eligible,c,12,preceding,active.lessonId+':challenge')){
    const plan=masteryPlan(word,p.plans.length,'choice',{challenge:true,masteryExtra:true});
    const candidate=chooseMasteryChoice(p,plan,c);
@@ -3363,7 +3370,7 @@ function renderReport(){
  $('reportTitle').textContent=c.name+' 부모 리포트';document.querySelectorAll('[data-report-profile]').forEach(b=>b.classList.toggle('active',b.dataset.reportProfile===reportId));
  const metric=(label,x,description)=>`<div class="evidence-card"><span>${label}</span><strong>${x.percent==null?'기록 대기':x.percent+'%'}</strong><small>${x.attempts?x.success+'/'+x.attempts+'회 · ':''}${description}</small></div>`;
  renderStudyHistory(reportId);
- const recallWeeks=weeklyDelayedRecall(c,today()),backlog=reviewBacklog(c,today()).length;
+ const recallWeeks=weeklyDelayedRecall(c,today()),backlog=reviewBacklog(c,today()).length,newWordCap=adaptiveNewCount(c,today());
  const recallTrend=`<div class="card recall-headline"><div class="eyebrow">가장 중요한 지표</div><h3>7일 이상 지나 떠올리기</h3>
  <div class="recall-trend">${recallWeeks.map(w=>`<div class="recall-week"><b>${w.percent==null?'-':w.percent+'%'}</b><i style="height:${w.percent==null?0:Math.max(4,Math.round(w.percent*.9))}px"></i><small>${escapeHtml(w.to.slice(5).replace('-','/'))}<br>${w.attempts}회</small></div>`).join('')}</div>
  <p class="muted">마지막으로 본 지 7일 이상 지난 어휘를 보기·힌트 없이 처음 떠올린 비율이에요(주 단위, 막대 아래는 그 주 마지막 날과 시도 수). 밀린 복습 ${backlog}개${backlog>=BACKLOG_LIGHT?' · 복습이 많이 밀려 있어 새 어휘를 줄이고 복습을 먼저 해요.':''}</p></div>`;
@@ -3387,9 +3394,9 @@ function renderReport(){
   <div class="card"><h3>2~9단계 필수 어휘 전체 숙달</h3><p class="muted">${mt?'검수 단어 '+mt.total+'개 · 마스터 '+mt.mastered+'개 · 글에서 접함 '+mt.exposed+'개 · 미학습 '+mt.unseen+'개 · 기억 재확인 '+mt.refresh+'개':'검수된 어휘 목록을 확인 중입니다. 단어장을 열면 전체 숙달 현황이 표시됩니다.'}</p><p class="muted">난이도가 올라가도 미학습·미숙달 단어는 남습니다. 글로 쓸 수 있는지와 다른 날 직접 기억하는지, 7일·30일 뒤 기억까지 확인해 마스터로 분류합니다.</p></div>
   <div class="card"><div class="eyebrow">맞히는 방식과 기억을 따로 확인</div><h3>어휘 학습의 네 가지 모습</h3><div class="evidence-grid">${metric('보기로 알아보기',stats.recognition,'첫 답 기준')}${metric('다른 날 직접 회상',stats.recall,'보기·힌트 없이')}${metric('문맥에서 뜻 고르기',stats.transfer,'첫 답 기준')}${metric('내 문장에 사용',stats.use,'목표어를 보여준 사용 활동')}</div></div>
  <div class="card"><h3>시간이 지나도 기억하나요?</h3><div class="evidence-grid">${metric('7일 이상 뒤 회상',stats.retention7,'마지막 노출 후 7~29일')}${metric('30일 이상 뒤 회상',stats.retention30,'마지막 노출 후 30일 이상')}</div><p class="muted">장기 확인은 3일 이상 직접 회상, 7일 이상 뒤 성공, 내 문장 사용을 모두 확인한 단어예요. 지연 회상은 전날까지 본 단어를 보기 없이 직접 답한 성과예요.</p></div>
- <div class="card"><h3>오늘의 적정 분량</h3><p>새 어휘 최대 ${budget.newCount}개 남음 · 일반 복습 ${budget.due}개 · 교과서 복습 ${budget.textbookDue}개</p><p class="muted">예정 분량을 먼저 풀고, 실제 학습 20분까지 이미 배운 어휘를 복습해요.</p><small class="muted">최근 학습 시간: ${c.sessions[0]?.activeMinutes!=null?c.sessions[0].activeMinutes+'분':'개편 후 기록 대기'}</small></div>
+ <div class="card"><h3>오늘의 적정 분량</h3><p>새 어휘 회차당 ${newWordCap}개 · 밀린 복습 ${backlog}개 · 예정 복습 ${budget.due}개${budget.textbookDue?' · 교과서 복습 '+budget.textbookDue+'개':''}</p><p class="muted">1일·4일 짧은 확인과 14일·한 달 문장 복습을 먼저 풀고, 실제 학습 20분까지 밀린 복습과 도전 어휘를 함께 연습해요.</p><small class="muted">최근 학습 시간: ${c.sessions[0]?.activeMinutes!=null?c.sessions[0].activeMinutes+'분':'개편 후 기록 대기'}</small></div>
  <div class="card"><h3>다음 우선순위</h3><div class="list">${weak.length?weak.map(w=>`<div class="item"><strong>${escapeHtml(w.w)}</strong> <small>${escapeHtml(w.d)} · 다음 복습 ${escapeHtml(reviewDueLabel(c.words[w.w].nextReviewAt))}</small></div>`).join(''):'<p class="muted">학습 기록이 쌓이면 개인별 복습을 안내해요.</p>'}</div></div>
- <div class="card"><h3>학습 중 난이도 조정</h3><p>${escapeHtml(levelAdjustmentLabel(c)||'다음 학습을 마치면 이 회차의 등급 변화를 보여 드려요.')}</p>${c.taskLevelCalibration?`<p>${escapeHtml(c.taskLevelCalibration.day+' · 최근 '+c.taskLevelCalibration.days.length+'일 정답률 '+c.taskLevelCalibration.accuracy+'%('+c.taskLevelCalibration.graded+'문제)를 반영해 출제 난이도를 '+c.taskLevelCalibration.from+' → '+c.taskLevelCalibration.to+'(으)로 맞췄어요. 장기 등급과 복습 일정은 그대로예요.')}</p>`:''}<p class="muted">출제 난이도는 70%대부터 상위 문제 도전을 늘리고, 80% 이상은 적극적으로 조정해요. 장기 등급은 서로 다른 어휘 6개 이상의 첫 시도 평가와 상위 단계 3개 중 2개 성공 등을 확인한 뒤 일반적으로 하루 최대 +0.3, 뛰어난 근거가 있으면 최대 +0.4 올립니다. 서로 다른 어휘 3개를 평가할 때마다 다음 출제 난이도를 조정해요. 객관식만 맞히거나 해설을 보고 반복한 정답은 승급 근거로 충분하지 않아요. 서로 다른 어휘 3개에서 뜻 이해의 어려움이 확인되면 0.2~0.3씩 낮추고, 문장 구성의 어려움은 그 단어의 연습을 보강합니다. 현재 문제와 이미 공부한 목표 단어는 유지하고, 아직 배우지 않은 다음 어휘부터 새 수준을 적용해요. 순위 등급은 학습을 마칠 때 확정하며 실시간 변화를 두 번 더하지 않습니다. 이 등급은 게임용 학습 추정값이며 공인 어휘력 점수나 실제 학년 점수가 아닙니다.</p></div>`;
+ <div class="card"><h3>학습 중 난이도 조정</h3><p>${escapeHtml(levelAdjustmentLabel(c)||(c.ability?'다음 학습을 마치면 이 회차의 실력 추정 변화를 보여 드려요.':'다음 학습을 마치면 이 회차의 등급 변화를 보여 드려요.'))}</p>${!c.ability&&c.taskLevelCalibration?`<p>${escapeHtml(c.taskLevelCalibration.day+' · 최근 '+c.taskLevelCalibration.days.length+'일 정답률 '+c.taskLevelCalibration.accuracy+'%('+c.taskLevelCalibration.graded+'문제)를 반영해 출제 난이도를 '+c.taskLevelCalibration.from+' → '+c.taskLevelCalibration.to+'(으)로 맞췄어요. 장기 등급과 복습 일정은 그대로예요.')}</p>`:''}<p class="muted">${c.ability?'그날 각 어휘의 첫 시도마다 예상 정답률과 비교해 실력 추정과 아이별 어휘 난이도를 같은 규칙으로 올리고 내립니다(하루 최대 +0.4 / −0.6, 객관식 찍기·힌트 보정 적용). 같은 날 해설을 본 뒤 반복한 답은 반영하지 않으며, 장기 등급은 최근 5학습일 실력 추정의 평균으로 천천히 따라갑니다. 14일·한 달 문장 복습 일정은 난이도 변화와 상관없이 유지하며, 이 수치는 학습용 추정값으로 공인 어휘력 점수나 실제 학년 점수가 아닙니다.':'출제 난이도는 70%대부터 상위 문제 도전을 늘리고, 80% 이상은 적극적으로 조정해요. 장기 등급은 서로 다른 어휘 6개 이상의 첫 시도 평가와 상위 단계 3개 중 2개 성공 등을 확인한 뒤 일반적으로 하루 최대 +0.3, 뛰어난 근거가 있으면 최대 +0.4 올립니다. 서로 다른 어휘 3개를 평가할 때마다 다음 출제 난이도를 조정해요. 객관식만 맞히거나 해설을 보고 반복한 정답은 승급 근거로 충분하지 않아요. 서로 다른 어휘 3개에서 뜻 이해의 어려움이 확인되면 0.2~0.3씩 낮추고, 문장 구성의 어려움은 그 단어의 연습을 보강합니다. 현재 문제와 이미 공부한 목표 단어는 유지하고, 아직 배우지 않은 다음 어휘부터 새 수준을 적용해요. 순위 등급은 학습을 마칠 때 확정하며 실시간 변화를 두 번 더하지 않습니다. 이 등급은 게임용 학습 추정값이며 공인 어휘력 점수나 실제 학년 점수가 아닙니다.'}</p></div>`;
 }
 
 function show(id){if(!['learn','intro','reading'].includes(id)){pauseLearningClock();if(checkpointSession()){localSave();cloudSave()}}else{resumeLearningClock();if(session?.completed)return}if(['home','characters','ranking'].includes(id))renderExploration();if(id==='home'){renderResumeButton();renderTodayCompletion();renderStudySummary()}if(id==='home')setTimeout(warmDailyQuestions,0);document.querySelectorAll('.screen').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.go===id));if(id==='wordbook'){renderWordbook();if(wordbookView==='levels')loadVocabularyIndex()}if(id==='report'){if(!['ayoung','inseong','test'].includes(reportProfile))reportProfile=['ayoung','inseong','test'].includes(state.selected)?state.selected:'ayoung';renderReport();if(!vocabularyIndex.loaded&&!vocabularyIndex.loading)void loadVocabularyIndex()}window.scrollTo({top:0,behavior:'smooth'})}

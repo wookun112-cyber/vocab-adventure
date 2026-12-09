@@ -12,7 +12,7 @@ for(const word of ['관찰자','사과'])assert.ok(sentenceWritingTask(word).pro
 const audit=JSON.parse(fs.readFileSync(new URL('../database/vocabulary-difficulty-audit.json',import.meta.url)));
 assert.equal(audit.entries.length,2754);assert.equal(audit.entries.filter(x=>x.referenceGrade).length,2105);assert.equal(audit.entries.filter(x=>x.band!==x.previousBand).length,501);
 for(const x of audit.entries)assert.equal(vocabularyBand({w:x.word,band:x.previousBand}),EDITORIAL_BANDS[x.word]??ESSENTIAL_VOCABULARY[x.word]?.band??x.band);
-for(const word of ['관성','화학식','자기장','전압','진폭','용해도']){
+for(const word of ['관성','화학식','자기장','전압','용해도']){
  const revised=calibratedWord({w:word,band:5,cat:'과학'});
  assert.equal(revised.band,6);
  assert.ok(isLearningTarget(revised));

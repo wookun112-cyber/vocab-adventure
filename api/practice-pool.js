@@ -5,7 +5,7 @@ import {OFFLINE_ROWS} from '../lib/server/offline-bank-runtime.js';
 import {authoredQuestionValid} from '../lib/authored-policy.js';
 import {hydrateFromBank} from '../lib/question-bank.js';
 import {DELIVERY_POLICY,localSentenceQuestion} from '../lib/local-delivery.js';
-import {calibratedWord,diverseVocabulary,inTargetBand,isLearningTarget,earlyCheckDue,EARLY_CHECK_LIMIT,learningDay} from '../lib/learning-model.js';
+import {calibratedWord,diverseVocabulary,inTargetBand,isLearningTarget,earlyCheckDue,EARLY_CHECK_LIMIT,learningDay,reviewBacklog,wordDifficulty} from '../lib/learning-model.js';
 
 // A failed sentence must always have a reviewed multiple-choice bridge available.
 // Novel variants are preferred; exhausting history must never remove that bridge.
@@ -78,6 +78,45 @@ export function bundleSupplementalChoices(payload,learner,account,curriculum,ent
    }
   }
   if(choices.length>start&&++supplied>=12)break;
+ }
+ return choices;
+}
+// Bundle reviewed context choices for overdue backlog words and unseen
+// challenge words (0.5–1.2 above the estimate) so spare-time practice prefers
+// authored context questions over plain definition choices.
+export function bundleSpareChoices(payload,learner,account,curriculum,entries=[],reserved=[]){
+ const assigned=new Set((payload.baseWords||[]).map(word=>word.w));
+ const day=payload.plannedFor||learningDay(),level=Number(learner.difficulty)||2;
+ const allWords=curriculum.map(row=>calibratedWord({w:row.word,d:row.definition,band:row.band,cat:row.domain,source:'fixed'}));
+ const byName=new Map(allWords.map(w=>[w.w,w]));
+ const choices=[],held=[...reserved,...(payload.ready||[]).map(([,q])=>q),...(payload.practicePool||[]),...(payload.supplementalChoices||[])],bundled=new Set();
+ const addContextChoices=(word,prefix,slots)=>{
+  const start=choices.length;
+  for(const [slot,type] of slots.entries()){
+   const plan={id:prefix+':'+word.w+':'+slot,w:word,type,review:true,practiceOnly:true,taskDemand:'standard',stage:'bridge',supportLevel:0,needsCard:false};
+   const approved=authoredEntry({...plan,supportLevel:3},learner,account,[...held,...choices]);
+   const trial={account,plans:[plan],ready:[]};
+   if(hydrateFromBank(trial,learner,[...(approved?[approved]:[]),...entries],[...held,...choices])&&trial.ready[0][1].ctx?.trim()){
+    choices.push(trial.ready[0][1]);
+   }
+  }
+  if(choices.length>start){bundled.add(word.w);return true}
+  return false;
+ };
+ let backlogSupplied=0;
+ for(const name of reviewBacklog(learner,day,16)){
+  if(assigned.has(name)||bundled.has(name))continue;
+  const word=byName.get(name);
+  if(!word?.d?.trim()||!isLearningTarget(word))continue;
+  if(addContextChoices(word,'backlog',['mc_context','mc_usage'])&&++backlogSupplied>=8)break;
+ }
+ const challengeCandidates=allWords.filter(word=>{
+  const st=learner.words?.[word.w],b=wordDifficulty(learner,word);
+  return !assigned.has(word.w)&&!bundled.has(word.w)&&word.d?.trim()&&isLearningTarget(word)&&!st?.seen&&!st?.introducedAt&&b>=level+.5&&b<=level+1.5;
+ });
+ let challengeSupplied=0;
+ for(const word of diverseVocabulary(challengeCandidates,learner,12,payload.baseWords,day+':challenge')){
+  if(addContextChoices(word,'challenge',['mc_context','mc_usage'])&&++challengeSupplied>=6)break;
  }
  return choices;
 }

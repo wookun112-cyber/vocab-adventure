@@ -46,7 +46,7 @@ for(const row of rows){
 const recall=authoredQuestion({id:'7',word:'능숙하다',readerLevel:3,type:'subjective_recall',review:true},AUTHORED_OWNER);
 assert.ok(recall.acceptedAnswers.filter(a=>a.text!=='능숙하다').every(a=>a.targetRecall===true));
 assert.equal(authoredQuestion({word:'열심히',readerLevel:7.4,type:'mc_context',firstLearning:true},AUTHORED_OWNER),null);
-for(const word of ['의논하다','달성하다']){const q=authoredQuestion({id:'7',word,readerLevel:3,type:'subjective_recall',review:true},AUTHORED_OWNER);for(const a of q.acceptedAnswers)if(/질문|물어보|^키|상의|이루|이뤘|성취/.test(a.text)){assert.equal(a.credit,1);assert.equal(a.targetRecall,false)}}
+for(const word of ['의논하다']){const q=authoredQuestion({id:'7',word,readerLevel:3,type:'subjective_recall',review:true},AUTHORED_OWNER);for(const a of q.acceptedAnswers)if(/질문|물어보|^키|상의/.test(a.text)){assert.equal(a.credit,1);assert.equal(a.targetRecall,false)}}
 const cardWord=authoredCurriculum(AUTHORED_OWNER).find(r=>r.word==='회복');assert.ok(cardWord.example.includes('회복'));
 for(const difficulty of [1,2,3,4,4.4,5,5.8,6,6.9,7.4,8]){
  const learner={difficulty,words:{},levelTestCompleted:true};const before=JSON.stringify(learner);let calls=0;

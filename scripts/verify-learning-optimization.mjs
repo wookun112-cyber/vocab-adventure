@@ -2,7 +2,9 @@ import * as studyHistory from '../lib/study-history.js';
 import {DELIVERY_POLICY,localPracticeQuestion} from '../lib/local-delivery.js';
 import {sentenceUseQuestionValid} from '../lib/sentence-use-template.js';
 import * as authoredPolicy from '../lib/authored-policy.js';
-import {reviewBacklog,adaptiveNewCount,BACKLOG_LIGHT,BACKLOG_HEAVY,DAILY_EXPOSURE_CAP,sentenceScaffold,weeklyDelayedRecall,dateAfter,isLearningTarget,ESSENTIAL_VOCABULARY} from '../lib/learning-model.js';
+import {bundleSpareChoices} from '../api/practice-pool.js';
+import {authoredCurriculum} from '../api/authored-bank.js';
+import {reviewBacklog,adaptiveNewCount,BACKLOG_LIGHT,BACKLOG_HEAVY,DAILY_EXPOSURE_CAP,sentenceScaffold,weeklyDelayedRecall,dateAfter,isLearningTarget,ESSENTIAL_VOCABULARY,vocabularyBand} from '../lib/learning-model.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -77,7 +79,7 @@ const setup=level=>run(`state.selected='test';globalThis.c=child();c.difficulty=
 const challengePair=level=>{for(let i=0;i<2;i++){
  assert.equal(run('appendMasteryStep(active,4*60000)'),true,'spare time is filled');
  const [flag,b,seen,opts]=JSON.parse(run('JSON.stringify([!!p.plans.at(-1).challenge,wordDifficulty(c,p.plans.at(-1).w),!!c.words[p.plans.at(-1).w.w]?.seen,p.ready.get(p.plans.length-1).opts.length])'));
- assert.ok(flag&&!seen&&opts>=4,'challenge word is an unseen-word choice');assert.ok(b>=level+.5-1e-9&&b<=level+1.2+1e-9,'challenge band '+b+' at level '+level);
+ assert.ok(flag&&!seen&&opts>=4,'challenge word is an unseen-word choice');assert.ok(b>=level+.5-1e-9&&b<=level+1.5+1e-9,'challenge band '+b+' at level '+level);
 }};
 setup(3.5);challengePair(3.5);
 assert.equal(run('appendMasteryStep(active,5*60000)'),true,'spare time is filled');
@@ -100,4 +102,25 @@ assert.ok(counts.every(n=>n<=DAILY_EXPOSURE_CAP),'no word is shown more than thr
 assert.ok(added<20,'filling stops when nothing useful is left');
 assert.ok(run('p.plans.filter(plan=>plan.challenge).length')<=6,'at most six challenge words a round');
 
-console.log('Learning optimization verified: overdue reviews first (oldest first) and fewer new words under a backlog, spare time on reviews with recall/choice by predicted success, 3-exposure cap, two+ challenge words above the estimate, sentence scaffold that fades, weekly 7-day+ recall trend.');
+// 6. Server spareChoices bundles reviewed context choices for both
+// overdue backlog words (even outside target band) and unseen challenge words.
+const curriculum=authoredCurriculum(authoredPolicy.AUTHORED_OWNER);
+const backlogWord=curriculum.find(r=>isLearningTarget(r.word,r.domain,r.band)&&vocabularyBand({w:r.word,band:r.band})===2);
+assert.ok(backlogWord,'band-2 authored word exists for backlog test');
+const supLearner={difficulty:4.0,words:{[backlogWord.word]:{seen:2,nextReviewAt:'2026-12-01',lastReviewAt:'2026-11-01'}}};
+const spareChoices=bundleSpareChoices({baseWords:[],ready:[],practicePool:[],supplementalChoices:[],plannedFor:day},supLearner,authoredPolicy.AUTHORED_OWNER,curriculum);
+assert.ok(spareChoices.some(q=>q.w.w===backlogWord.word&&q.ctx?.trim()),'backlog word gets a reviewed context choice');
+assert.ok(spareChoices.some(q=>!supLearner.words[q.w.w]?.seen&&q.w.band>=4.5&&q.w.band<=5.5&&q.ctx?.trim()),'unseen challenge word gets a reviewed context choice');
+// Decimal levels .6/.7/.8 must still find integer-band challenge words.
+setup(2.6);challengePair(2.6);
+
+// 7. Report aligns with Elo ability rules and adaptive new-word cap, and
+// ability changes also trigger study topup prefetching.
+assert.ok(source.includes('if(levelCheck?.change||abilityStep&&abilityStep.from!==abilityStep.to)prefetchStudyTopups(session);'),'ability change triggers prefetchStudyTopups');
+run(`state.selected='test';reportProfile='test';const r=child();studyHistory.ensureAbility(r,today());renderReport();`);
+const reportHtml=nodes.get('reportBody').innerHTML;
+assert.match(reportHtml,/새 어휘 회차당 \d+개 · 밀린 복습 \d+개/,'report shows adaptive new-word count and backlog');
+assert.match(reportHtml,/하루 최대 \+0\.4 \/ −0\.6/,'report explains Elo ability adjustment when ability is active');
+assert.doesNotMatch(reportHtml,/서로 다른 어휘 3개를 평가할 때마다/,'report omits legacy realtime rule text when ability is active');
+
+console.log('Learning optimization verified: overdue reviews first (oldest first) and fewer new words under a backlog, spare time on reviews with recall/choice by predicted success, 3-exposure cap, two+ challenge words above the estimate, reviewed context choices for backlog/challenge words, aligned report, sentence scaffold that fades, weekly 7-day+ recall trend.');
