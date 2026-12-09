@@ -42,6 +42,17 @@ const earlier=learner({difficulty:3.8,learningEvidence:delayed(20,22),ability:{p
 assert.equal(restartAbility(earlier,day),true);assert.ok(earlier.ability.theta>=4.2&&earlier.difficulty===earlier.ability.theta);
 assert.equal(earlier.ability.start.restartedFrom,3.8);
 assert.equal(restartAbility(earlier,day),false,'only once');
+// Double-lowered revision (3.7 -> 2.8 -> 2.0) recovers against original start.from (3.7) and cumulative words.
+const doubleLowered=learner({
+ difficulty:2.0,leagueLevel:2.9,
+ learningEvidence:delayed(13,20,3,'use'),
+ words:Object.fromEntries(Array.from({length:60},(_,i)=>['누적어'+i,{seen:3,introducedAt:'2026-11-01',independentCorrect:i<42?2:0,wrong:i<42?0:1}])),
+ ability:{policy:ABILITY_POLICY,theta:2.0,n:20,day,dayStart:2.0,closes:{[day]:2.0},start:{from:3.7,revision:'delayed-first-answers-20261210'}}
+});
+// Use real target words for cumulative word ledger check
+for(const [i,w] of vocab.entries())doubleLowered.words[w]={seen:3,introducedAt:'2026-11-01',independentCorrect:i<15?2:0,wrong:i<15?0:1};
+assert.equal(restartAbility(doubleLowered,day),true);
+assert.ok(doubleLowered.ability.theta>=2.6&&doubleLowered.ability.theta<=3.4,'recovers from 2.0 floor using original anchor + cumulative words: '+doubleLowered.ability.theta);
 const settled=learner({difficulty:3.8,learningEvidence:delayed(20,22),ability:{policy:ABILITY_POLICY,theta:3.8,n:90,day,dayStart:3.8,closes:{},start:{from:3.9}}});
 assert.equal(restartAbility(settled,day),true);assert.equal(settled.ability.theta,3.8,'an estimate with its own evidence is kept');
 // Nothing starts implicitly: a learner without an estimate keeps the old rules.
