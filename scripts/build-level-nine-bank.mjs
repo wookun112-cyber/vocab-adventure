@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {gzipSync} from 'node:zlib';
 import assert from 'node:assert/strict';
 import {renderContext} from './build-level-five-six-bank.mjs';
@@ -24,9 +26,11 @@ export const rows=seeds.map(seed=>{
  }
  return row;
 });
-const archive=gzipSync(JSON.stringify(rows)).toString('base64');
-fs.writeFileSync(new URL('../lib/server/level-nine-bank-data.js',import.meta.url),'// Server-only reviewed source; never included in public assets.\nexport const levelNineArchive='+JSON.stringify(archive)+';\n');
-console.log('Stage nine compiled: '+rows.length+' words / '+rows.length*10+' questions.');
-const owner='06c78577-b96e-4919-b979-58683ff5946e';
-const sql=`begin;\ninsert into vocab_private.bank_authoring_batches(user_id,batch_key,specification) values('${owner}','${revision}','{"words":27,"questionsPerWord":10,"recall":3,"ownSentence":1,"source":"editorial-20261014"}'::jsonb) on conflict(user_id,batch_key) do nothing;\nwith rows as(select value row from jsonb_array_elements($nine$${JSON.stringify(rows)}$nine$::jsonb))\ninsert into vocab_private.bank_authoring_items(user_id,batch_key,word,band,slot,task_type,status,word_snapshot,question)\nselect '${owner}','${revision}',row->>'word',9,(q->>'slot')::smallint,q->>'type','authored_draft',row-'questions',q from rows cross join lateral jsonb_array_elements(row->'questions') q\non conflict(user_id,batch_key,word,slot) do update set word_snapshot=excluded.word_snapshot,question=excluded.question,updated_at=now();\ncommit;\n`;
-fs.writeFileSync(new URL('../database/level-nine-bank.sql',import.meta.url),sql);
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+ const archive=gzipSync(JSON.stringify(rows)).toString('base64');
+ fs.writeFileSync(new URL('../lib/server/level-nine-bank-data.js',import.meta.url),'// Server-only reviewed source; never included in public assets.\nexport const levelNineArchive='+JSON.stringify(archive)+';\n');
+ console.log('Stage nine compiled: '+rows.length+' words / '+rows.length*10+' questions.');
+ const owner='06c78577-b96e-4919-b979-58683ff5946e';
+ const sql=`begin;\ninsert into vocab_private.bank_authoring_batches(user_id,batch_key,specification) values('${owner}','${revision}','{"words":27,"questionsPerWord":10,"recall":3,"ownSentence":1,"source":"editorial-20261014"}'::jsonb) on conflict(user_id,batch_key) do nothing;\nwith rows as(select value row from jsonb_array_elements($nine$${JSON.stringify(rows)}$nine$::jsonb))\ninsert into vocab_private.bank_authoring_items(user_id,batch_key,word,band,slot,task_type,status,word_snapshot,question)\nselect '${owner}','${revision}',row->>'word',9,(q->>'slot')::smallint,q->>'type','authored_draft',row-'questions',q from rows cross join lateral jsonb_array_elements(row->'questions') q\non conflict(user_id,batch_key,word,slot) do update set word_snapshot=excluded.word_snapshot,question=excluded.question,updated_at=now();\ncommit;\n`;
+ fs.writeFileSync(new URL('../database/level-nine-bank.sql',import.meta.url),sql);
+}

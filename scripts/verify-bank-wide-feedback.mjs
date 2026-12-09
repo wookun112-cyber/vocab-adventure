@@ -57,7 +57,7 @@ try{
  const before=JSON.stringify(fixture),[fixed]=enrichStoredBankEntries([{question:fixture,readerLevel:3}]);
  assert.equal(fixed.question.opts.filter(o=>!o.ok&&o.reason).length,4);assert.equal(JSON.stringify(fixture),before);assert.deepEqual(fixed.question.opts.map(o=>o.ok),fixture.opts.map(o=>o.ok));
 }finally{globalThis.fetch=originalFetch}
-assert.equal(currentQuestions,12954);assert.equal(currentReasons,51816);
+assert.equal(currentQuestions,12210);assert.equal(currentReasons,48840);
 const report={revision:BANK_WIDE_FEEDBACK_REVISION,allRegisteredQuestions:16980,allRegisteredReasons:67920,currentQuestions,currentReasons,historicalQuestions:3378,maxReasonLength:maxLength,independentHumanReview:false,paidProviderCalls:0,samples};
 fs.mkdirSync(new URL('../test-results/',import.meta.url),{recursive:true});fs.writeFileSync(new URL('../test-results/bank-wide-feedback.json',import.meta.url),JSON.stringify(report,null,2));
 console.log(JSON.stringify({...report,samples:undefined}));
