@@ -589,6 +589,7 @@ async function cloudLoad(account=authUser?.id,epoch=authEpoch,options={}){
   }catch{/* Saved drafts and the ordinary load remain usable. Retry next load. */}
  }
  renderAll();
+ syncStudyHubProgress(state);
  return true;
 }
 function rebuildCatalog(){
@@ -611,6 +612,7 @@ function mergeState(raw){
  const base=initial(); const src=raw&&typeof raw==='object'?raw:{};
  base.catalog=src.catalog&&typeof src.catalog==='object'?src.catalog:{};
  base.selected=['ayoung','inseong','guest','test'].includes(src.selected)?src.selected:'ayoung';
+ if(hubRequestedProfile&&!hubProfileApplied){base.selected=hubRequestedProfile;hubProfileApplied=true;}
  base.updatedAt=src.updatedAt||Date.now();
  for(const id of ['ayoung','inseong','guest','test']){
    const childSrc=src.users?.[id]||{},dst=base.users[id];
@@ -623,6 +625,48 @@ function mergeState(raw){
  state=base;
  rebuildCatalog();
  return state;
+}
+const STUDY_HUB_SYNC_URL='https://study-hub.wookun111.workers.dev/api/sync/vocab';
+const studyHubLastSync=new Map();
+function hubQueryParam(name){
+ try{
+  if(typeof location==='undefined'||!location?.search)return '';
+  for(const part of String(location.search).replace(/^\?/,'').split('&')){
+   const eq=part.indexOf('=');if(eq<0)continue;
+   if(decodeURIComponent(part.slice(0,eq))===name)return decodeURIComponent(part.slice(eq+1).replace(/\+/g,' '));
+  }
+ }catch{}
+ return '';
+}
+const hubProfileAlias={'아영':'ayoung','ayoung':'ayoung','ayeong':'ayoung','인성':'inseong','inseong':'inseong'};
+const hubRequestedProfile=hubProfileAlias[hubQueryParam('profile')]||null;
+let hubProfileApplied=false;
+function syncStudyHubProgress(snapshot){
+ try{
+  if(typeof location==='undefined'||!/^https?:$/.test(location?.protocol||'')||typeof fetch!=='function'||!snapshot?.users)return;
+  const day=today();
+  for(const [id,name] of [['ayoung','아영'],['inseong','인성']]){
+   const learner=snapshot.users[id];if(!learner)continue;
+   const entries=studyHistory.historyFor(learner).entries||{};
+   let activeMs=0,completedRounds=0,totalQuestions=0,goodCount=0,partialCount=0,wrongCount=0;
+   for(const entry of Object.values(entries)){
+    if(!entry||entry.mode==='level')continue;
+    const d=entry.days?.[day];if(!d)continue;
+    activeMs+=Math.max(0,Number(d.activeMs)||0);
+    totalQuestions+=Math.max(0,Number(d.total)||0);
+    goodCount+=Math.max(0,Number(d.good)||0);
+    partialCount+=Math.max(0,Number(d.partial)||0);
+    wrongCount+=Math.max(0,Number(d.wrong)||0);
+    if(entry.status==='completed'&&entry.completedDay===day)completedRounds++;
+   }
+   if(!activeMs&&!completedRounds&&!totalQuestions)continue;
+   const payload={profile:name,day,activeSeconds:Math.round(activeMs/1000),completedRounds,totalQuestions,goodCount,partialCount,wrongCount};
+   const sig=JSON.stringify(payload);
+   if(studyHubLastSync.get(id)===sig)continue;
+   studyHubLastSync.set(id,sig);
+   fetch(STUDY_HUB_SYNC_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:sig,keepalive:true}).catch(()=>{});
+  }
+ }catch{}
 }
 let cloudSavePending=false,cloudSaveTask=null;
 // Compare leaf values instead of replacing the whole family. Arrays are patched
@@ -670,6 +714,7 @@ async function cloudSave(silent=true){
     if(error&&!silent)alert('클라우드 저장에 실패했어요. 인터넷 연결을 확인해 주세요.');
     if(error){saveFailed=true;break}
     cloudBaseline=snapshot;
+    syncStudyHubProgress(snapshot);
    }while(cloudSavePending&&authUser?.id===account&&epoch===authEpoch);
   }finally{saving=false;cloudSaveTask=null}
   if(!saveFailed&&authUser?.id===account&&canSaveLearning())cloudLoadSaveDelayed=false;
@@ -3553,6 +3598,19 @@ if('serviceWorker'in navigator){
     .catch(()=>{});
 }
 renderAll();
+const hubBackOrigin=hubQueryParam('hub');
+if(hubBackOrigin&&/^https:\/\/[a-z0-9.-]+$/i.test(hubBackOrigin)){
+ const topHeader=document.querySelector('header.top');
+ if(topHeader){
+  const a=document.createElement('a');
+  a.className='pill';
+  a.style.textDecoration='none';
+  a.style.cursor='pointer';
+  a.href=hubBackOrigin+'/?profile='+encodeURIComponent(state.selected==='inseong'?'인성':'아영');
+  a.textContent='← 오늘의 공부';
+  topHeader.insertBefore(a,$('cloudPill'));
+ }
+}
 
 document.addEventListener('visibilitychange',()=>{if(document.hidden){pauseLearningClock();if(checkpointSession()){localSave();cloudSave()}}else if(session&&['learn','intro','reading'].some(id=>$(id)?.classList.contains('active')))resumeLearningClock()});
 window.addEventListener('pagehide',()=>{pauseLearningClock();if(checkpointSession()){localSave();cloudSave()}});
