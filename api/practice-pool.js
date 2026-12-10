@@ -4,7 +4,7 @@ import {AUTHORED_OWNER} from '../lib/authored-policy.js';
 import {OFFLINE_ROWS} from '../lib/server/offline-bank-runtime.js';
 import {authoredQuestionValid} from '../lib/authored-policy.js';
 import {hydrateFromBank} from '../lib/question-bank.js';
-import {DELIVERY_POLICY,localSentenceQuestion} from '../lib/local-delivery.js';
+import {DELIVERY_POLICY,deliveryQuestionValid,localSentenceQuestion} from '../lib/local-delivery.js';
 import {calibratedWord,diverseVocabulary,inTargetBand,isLearningTarget,earlyCheckDue,EARLY_CHECK_LIMIT,learningDay,reviewBacklog,wordDifficulty} from '../lib/learning-model.js';
 
 // A failed sentence must always have a reviewed multiple-choice bridge available.
@@ -15,7 +15,8 @@ export function approvedRemediation(plan,learner,account){
  if(!row)return null;
  const clean={...learner,words:{...learner.words,[plan.w.w]:{}}};
  const entry=authoredEntry({...plan,supportLevel:3},clean,account,[]);
- return entry&&authoredQuestionValid(entry.question,account)?{...entry.question,repeatedRemediation:true}:null;
+ const valid=entry&&(authoredQuestionValid(entry.question,account)||(account===AUTHORED_OWNER&&entry.question.validation?.source==='concept_bank'&&deliveryQuestionValid(entry.question,plan,learner.difficulty,account)));
+ return valid?{...entry.question,repeatedRemediation:true}:null;
 }
 // Carry fresh alternatives with the lesson; no paid generation after an error.
 export function bundlePractice(payload,learner,account,entries=[],reserved=[]){

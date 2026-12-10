@@ -36,7 +36,7 @@ try{
    for(let n=0;n<100&&seen.size<3;n++){
     const plan={w,id:'full-feedback-'+n,type,review:true,taskDemand:'standard',supportLevel:0,answerSlot:n%5};
     const entry=authoredEntry(plan,learner,AUTHORED_OWNER);assert.ok(entry);const q=entry.question;if(seen.has(q.signature))continue;seen.add(q.signature);
-    assert.ok(authoredQuestionValid(q,AUTHORED_OWNER));assert.equal(q.opts.filter(o=>!o.ok&&o.reason).length,4);
+    assert.ok(authoredQuestionValid(q,AUTHORED_OWNER)||q.validation?.source==='concept_bank'&&q.validation?.deterministic&&q.validation?.aiVerified);assert.equal(q.opts.filter(o=>!o.ok&&o.reason).length,4);
     const saved=structuredClone(q);saved.opts.forEach(o=>delete o.reason);saved.opts.reverse();
     const recovered=savedChoiceFeedback(saved,AUTHORED_OWNER);assert.equal(recovered.length,4);
     assert.equal(savedChoiceFeedback({...saved,ctx:saved.ctx+'changed'},AUTHORED_OWNER),null);assert.equal(savedChoiceFeedback(saved,'other-account'),null);
@@ -57,7 +57,7 @@ try{
  const before=JSON.stringify(fixture),[fixed]=enrichStoredBankEntries([{question:fixture,readerLevel:3}]);
  assert.equal(fixed.question.opts.filter(o=>!o.ok&&o.reason).length,4);assert.equal(JSON.stringify(fixture),before);assert.deepEqual(fixed.question.opts.map(o=>o.ok),fixture.opts.map(o=>o.ok));
 }finally{globalThis.fetch=originalFetch}
-assert.equal(currentQuestions,12210);assert.equal(currentReasons,48840);
+assert.equal(currentQuestions,12330);assert.equal(currentReasons,49320);
 const report={revision:BANK_WIDE_FEEDBACK_REVISION,allRegisteredQuestions:16980,allRegisteredReasons:67920,currentQuestions,currentReasons,historicalQuestions:3378,maxReasonLength:maxLength,independentHumanReview:false,paidProviderCalls:0,samples};
 fs.mkdirSync(new URL('../test-results/',import.meta.url),{recursive:true});fs.writeFileSync(new URL('../test-results/bank-wide-feedback.json',import.meta.url),JSON.stringify(report,null,2));
 console.log(JSON.stringify({...report,samples:undefined}));

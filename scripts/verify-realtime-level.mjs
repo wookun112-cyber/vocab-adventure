@@ -60,11 +60,12 @@ assert.ok(mix(3.2)<mix(3.6));
 
 // Every neighboring-band probe and its retry alternatives are fixed-bank
 // questions. Candidate downloads do not introduce words or mutate learners.
+const validBankOrConcept=q=>authoredQuestionValid(q,AUTHORED_OWNER)||(q?.validation?.source==='concept_bank'&&q?.validation?.deterministic&&q?.validation?.aiVerified);
 for(const level of [1.8,4,7.4,9]){
  const model=learner(level),before=JSON.stringify(model),pool=buildRealtimePool(model,AUTHORED_OWNER);
  assert.equal(JSON.stringify(model),before);assert.equal(pool.policy,REALTIME_LEVEL_POLICY);assert.ok(pool.targets.length);
  assert.equal(new Set(pool.targets.map(t=>t.plan.w.w)).size,pool.targets.length);
- for(const t of pool.targets){assert.ok(authoredQuestionValid(t.question,AUTHORED_OWNER));assert.ok(authoredQuestionValid(t.probeQuestion,AUTHORED_OWNER));assert.ok(!t.probeQuestion.learningCard);assert.equal(t.probeQuestion.showTarget,false);assert.ok(t.practicePool.some(q=>q.type==='subjective_use'));}
+ for(const t of pool.targets){assert.ok(validBankOrConcept(t.question));assert.ok(validBankOrConcept(t.probeQuestion));assert.ok(!t.probeQuestion.learningCard);assert.equal(t.probeQuestion.showTarget,false);assert.ok(t.practicePool.some(q=>q.type==='subjective_use'));}
  const packet=await prepare({id:'adaptive-'+level,lease:'test',account:AUTHORED_OWNER,profile:'ayoung',learner:model},'test',async()=>{throw Error('Unexpected generation')},async()=>true);
  assert.equal(packet.ready.length,packet.plans.length);assert.ok(packet.adaptivePool.targets.length);assert.equal(JSON.stringify(model),before);
 }

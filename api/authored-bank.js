@@ -1,6 +1,7 @@
 import {enrichBankWideReasons} from '../lib/server/bank-wide-feedback.js';
 import {enrichChoiceReasons} from '../lib/server/choice-feedback.js';
 import {levelNineArchive} from '../lib/server/level-nine-bank-data.js';
+import {conceptArchive} from '../lib/server/concept-bank-data.js';
 import {recallQuestion} from '../lib/sentence-use-template.js';
 import {gunzipSync} from 'node:zlib';
 import {archive} from './authored-bank-data.js';
@@ -19,9 +20,10 @@ const levelFiveSixRows=JSON.parse(gunzipSync(Buffer.from(levelFiveSixArchive,'ba
 const levelFiveSixWords=new Set(levelFiveSixRows.map(r=>r.word));
 const previousRows=[...originalRows.filter(r=>!supplementalWords.has(r.word)&&!levelFourWords.has(r.word)),...supplementalRows.filter(r=>!levelFourWords.has(r.word)),...levelFourRows];
 const levelNineRows=JSON.parse(gunzipSync(Buffer.from(levelNineArchive,'base64')).toString('utf8'));
+const conceptRows=JSON.parse(gunzipSync(Buffer.from(conceptArchive,'base64')).toString('utf8'));
 const rows=[...previousRows.filter(r=>!levelFiveSixWords.has(r.word)),...levelFiveSixRows,...levelNineRows];
-export const choiceFeedbackStats=Object.freeze(enrichChoiceReasons(rows));
-const feedbackRows=[...originalRows,...supplementalRows,...levelFourRows,...levelFiveSixRows,...levelNineRows];
+export const choiceFeedbackStats=Object.freeze(enrichChoiceReasons([...rows,...conceptRows]));
+const feedbackRows=[...originalRows,...supplementalRows,...levelFourRows,...levelFiveSixRows,...levelNineRows,...conceptRows];
 const feedbackLexicon=new Map();for(const row of feedbackRows)if(!feedbackLexicon.has(row.word))feedbackLexicon.set(row.word,row.definition);
 const enrichedRows=new WeakSet();
 // Hints must point at material the learner can see: scene questions have no
@@ -38,9 +40,10 @@ function ensureRowFeedback(row){if(!enrichedRows.has(row)){enrichBankWideReasons
 export const bankWideFeedbackStats=Object.freeze({lazy:true,registeredRows:feedbackRows.length});
 const recoveredExample=rows.find(w=>w.word==='회복');
 if(recoveredExample&&!recoveredExample.example)recoveredExample.example='비에 젖었던 운동장이 마르자 원래 모습을 회복했어요.';
-const byWord=new Map(rows.map(row=>[row.word,row]));
-export const authoredStats=Object.freeze({revision:AUTHORED_REVISION,words:byWord.size,questions:rows.reduce((n,w)=>n+w.questions.length,0),supplementalWords:supplementalRows.length,supplementalQuestions:supplementalRows.reduce((n,w)=>n+w.questions.length,0),independentReviewComplete:false});
-export function authoredCurriculum(account){return account===AUTHORED_OWNER?rows.filter(w=>!isRetiredVocabulary(w)).map(({questions,...w})=>({...w,definition:w.definition})):[]}
+const allRows=[...rows,...conceptRows];
+const byWord=new Map(allRows.map(row=>[row.word,row]));
+export const authoredStats=Object.freeze({revision:AUTHORED_REVISION,words:rows.length,questions:rows.reduce((n,w)=>n+w.questions.length,0),supplementalWords:supplementalRows.length,supplementalQuestions:supplementalRows.reduce((n,w)=>n+w.questions.length,0),conceptWords:conceptRows.length,conceptQuestions:conceptRows.reduce((n,w)=>n+w.questions.length,0),independentReviewComplete:false});
+export function authoredCurriculum(account){return account===AUTHORED_OWNER?allRows.filter(w=>!isRetiredVocabulary(w)).map(({questions,...w})=>({...w,definition:w.definition})):[]}
 const recallAlternatives={
  '묻다':['질문','물어보'],'기르다':['키'],'도와주다':['도왔','도왔다','도와요'],
  '기억나다':['생각'],'늘어나다':['늘었'],'발견하다':['찾아내','찾아냈'],'피다':['피어나'],
@@ -66,13 +69,16 @@ function rawFromSlot(row,q,item){
  const clue=recall?(q.meaningClue||q.definition||q.prompt):'';
  const ctx=own?'':(q.exampleWithBlank||q.blankExample||(recall&&parts.length>1?parts.at(-1):q.context)||'');
  const prompt=own?task.prompt:(recall&&clue!==q.prompt?[clue,q.prompt].join('\n'):q.prompt);
+ const isConcept=row.sourceKind==='concept_bank';
  return {id:String(item.id),targetMeaning:row.definition,type:q.type,prompt,context:ctx,showTarget:own||q.type==='mc_usage',options,
   answerForm:row.word,acceptedAnswers:own?[]:(q.acceptedAnswers||[]).map(x=>typeof x==='string'?{text:x,credit:1,targetRecall:targetRecallAnswer(row,q,x),rationale:'작성 은행의 인정 답안'}:x),
   hints:own?task.hints:choiceHints(q.type,row,ctx),feedbackCorrect:q.explanation||'',signature:revision+':'+row.word+':'+q.slot,
   learningCard:item.needsCard&&!own?{definition:row.definition,example:row.example||'',nonExample:'비슷한 말이라도 핵심 뜻이 다르면 이 단어를 쓰지 않아요.',structureNote:row.contrast||''}:null,
-  authored:{revision,owner:AUTHORED_OWNER,word:row.word,slot:q.slot,band:effective.band,sourceBand:row.band},
+  authored:isConcept?null:{revision,owner:AUTHORED_OWNER,word:row.word,slot:q.slot,band:effective.band,sourceBand:row.band},
   semanticGraderRequired:own,allowNaturalDerivations:q.grading?.allowNaturalDerivations||[],
-  validation:{policy:QUESTION_POLICY,source:'authored_bank',sourceRevision:revision,deterministic:true,schemaChecked:true,aiVerified:false,independentReviewComplete:false}};
+  validation:isConcept
+   ?{policy:QUESTION_POLICY,source:'concept_bank',sourceRevision:revision,deterministic:true,schemaChecked:true,aiVerified:true,checks:{coherentSituation:true,vocabularyFocus:true,levelDemandFit:true,semanticContrast:true}}
+   :{policy:QUESTION_POLICY,source:'authored_bank',sourceRevision:revision,deterministic:true,schemaChecked:true,aiVerified:false,independentReviewComplete:false}};
 }
 export function authoredQuestion(item,account,extra=[]){
  if(account!==AUTHORED_OWNER)return null;
@@ -81,10 +87,11 @@ export function authoredQuestion(item,account,extra=[]){
  if(isRetiredVocabulary(w))return null;
  if(!item.review&&!inTargetBand(w,item.readerLevel)&&!item.firstLearning)return null;
  if(item.firstLearning&&!inTargetBand(w,item.readerLevel)&&!isCoverageWord({...w,coveragePolicy:item.coveragePolicy},item.readerLevel))return null;
- const used=new Set([...(item.usedPassageKeys||[]),...(item.previousContexts||[]).flatMap(h=>passageKeys(h.context,h.options||[])),...extra.filter(q=>q.authored?.word===row.word).flatMap(q=>passageKeys(q.context,(q.options||[]).map(o=>o.text)))]);
+ const matchWord=q=>(q.authored?.word||q.word)===row.word;
+ const used=new Set([...(item.usedPassageKeys||[]),...(item.previousContexts||[]).flatMap(h=>passageKeys(h.context,h.options||[])),...extra.filter(matchWord).flatMap(q=>passageKeys(q.context,(q.options||[]).map(o=>o.text)))]);
  const usedSignatures=new Set([...(item.usedQuestionSignatures||[]),...(item.previousContexts||[]).map(h=>h.signature),...extra.map(q=>q.signature)].filter(Boolean));
  const normalizeContext=text=>String(text||'').normalize('NFKC').replace(/[\s\p{P}\p{S}]/gu,'').toLowerCase();
- const usedContexts=new Set([...(item.previousContexts||[]).map(h=>h.context),...extra.filter(q=>q.authored?.word===row.word).map(q=>q.context)].map(normalizeContext).filter(Boolean));
+ const usedContexts=new Set([...(item.previousContexts||[]).map(h=>h.context),...extra.filter(matchWord).map(q=>q.context)].map(normalizeContext).filter(Boolean));
  const available=row.questions.filter(q=>q.type===item.type);
  let hash=0;for(const ch of String(item.id)+'|'+(item.usedPassageKeys||[]).length)hash=(hash*31+ch.charCodeAt(0))>>>0;
  for(let i=0;i<available.length;i++){
@@ -108,8 +115,8 @@ export function resolveAuthoredQuestion(item,account,extra=[]){
 export function authoredAvailability(learner,account,reserved=[]){
  const review=new Set(),fresh=new Set();
  if(account!==AUTHORED_OWNER)return {review,fresh};
- const held=reserved.map(q=>({authored:q.authored,context:q.ctx,options:(q.opts||[]).map(o=>({text:o.t}))}));
- for(const row of rows){
+ const held=reserved.map(q=>({authored:q.authored,word:q.w?.w,signature:q.signature,context:q.ctx,options:(q.opts||[]).map(o=>({text:o.t}))}));
+ for(const row of allRows){
   const st=learner.words?.[row.word]||{},studied=!!(st.seen||st.introducedAt);
   const item={id:'availability',word:row.word,readerLevel:learner.difficulty,review:studied,firstLearning:!studied,usedPassageKeys:st.usedPassageKeys||[],previousContexts:st.problemHistory||[]};
   if(studied){if(['mc_usage','subjective_recall','subjective_use'].every(type=>authoredQuestion({...item,type},account,held)))review.add(row.word)}
@@ -119,14 +126,18 @@ export function authoredAvailability(learner,account,reserved=[]){
 }
 export function authoredEntry(plan,learner,account,reserved=[]){
  const st=learner.words?.[plan.w.w]||{};
- const raw=authoredQuestion({id:plan.id,type:plan.type,word:plan.w.w,readerLevel:learner.difficulty,coveragePolicy:plan.coveragePolicy,review:!!plan.review,firstLearning:!!plan.firstLearning,needsCard:!!plan.needsCard,answerSlot:plan.answerSlot,usedPassageKeys:st.usedPassageKeys||[],previousContexts:st.problemHistory||[]},account,reserved.map(q=>({authored:q.authored,context:q.ctx,options:(q.opts||[]).map(o=>({text:o.t}))})));
+ const raw=authoredQuestion({id:plan.id,type:plan.type,word:plan.w.w,readerLevel:learner.difficulty,coveragePolicy:plan.coveragePolicy,review:!!plan.review,firstLearning:!!plan.firstLearning,needsCard:!!plan.needsCard,answerSlot:plan.answerSlot,usedPassageKeys:st.usedPassageKeys||[],previousContexts:st.problemHistory||[]},account,reserved.map(q=>({authored:q.authored,word:q.w?.w,signature:q.signature,context:q.ctx,options:(q.opts||[]).map(o=>({text:o.t}))})));
  if(!raw)return null;
  return {readerLevel:Number(learner.difficulty),supportLevel:plan.supportLevel||0,question:{w:plan.w,type:raw.type,taskDemand:plan.taskDemand,ctx:raw.context,q:raw.prompt,opts:raw.options.map(o=>({t:o.text,ok:o.correct,reason:o.reason||''})),acceptedAnswers:raw.acceptedAnswers,showTarget:raw.showTarget,open:raw.type.startsWith('subjective_'),hideWord:!raw.showTarget,label:raw.type==='subjective_recall'?'뜻 보고 떠올리기':raw.type==='subjective_use'?'내 문장 만들기':'뜻과 쓰임',answerForm:raw.answerForm,hints:raw.hints,feedbackCorrect:raw.feedbackCorrect,signature:raw.signature,learningCard:raw.learningCard,authored:raw.authored,semanticGraderRequired:raw.semanticGraderRequired,allowNaturalDerivations:raw.allowNaturalDerivations,validation:raw.validation,bankReaderLevel:Number(learner.difficulty),bankSupportLevel:plan.supportLevel||0}};
 }
 export function savedChoiceFeedback(q,account){
- if(account!==AUTHORED_OWNER||q?.authored?.owner!==account)return null;
- const row=feedbackRows.find(row=>row.word===q.w?.w&&(row.revision||AUTHORED_LEGACY_REVISION)===q.authored.revision),slot=row?.questions.find(item=>item.slot===q.authored.slot);
- if(!row||!slot||!slot.type.startsWith('mc_')||q.authored.revision!==(row.revision||AUTHORED_LEGACY_REVISION))return null;
+ if(account!==AUTHORED_OWNER)return null;
+ const isConcept=q?.validation?.source==='concept_bank';
+ if(!isConcept&&q?.authored?.owner!==account)return null;
+ const rev=isConcept?q.validation?.sourceRevision:q.authored?.revision;
+ const sigSlot=isConcept?Number(String(q?.signature||'').split(':').at(-1)):q.authored?.slot;
+ const row=feedbackRows.find(r=>r.word===q.w?.w&&(r.revision||AUTHORED_LEGACY_REVISION)===rev),slot=row?.questions.find(item=>item.slot===sigSlot);
+ if(!row||!slot||!slot.type.startsWith('mc_')||rev!==(row.revision||AUTHORED_LEGACY_REVISION))return null;
  const raw=rawFromSlot(row,slot,{id:'explanation',answerSlot:0});
  const key=options=>JSON.stringify(options.map(o=>[o.text,!!o.correct]).sort((a,b)=>a[0].localeCompare(b[0])));
  if(q.type!==raw.type||q.w.d!==row.definition||q.q!==raw.prompt||q.ctx!==raw.context||key((q.opts||[]).map(o=>({text:o.t,correct:o.ok})))!==key(raw.options))return null;

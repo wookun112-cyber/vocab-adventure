@@ -1718,7 +1718,8 @@ function renderQuestion(savedHint=0){
  const q=presentWrittenQuestion({...session.queue[current],w:calibratedWord(session.queue[current].w)});
  if(session.masteryPolicy)recordChoicePresentation(q,session.preparation.plans[current],child());
  rememberQuestion(q);selectedOption=null;answerSource='typed';hintLevel=clamp(savedHint,0,(q.hints||[]).length);
- beginLearningWindow('question:'+session.lessonId+':'+current+':'+q.w.w);
+ const windowPrefix=q.type==='subjective_use'?'writing:':(q.type==='mc_reading'||String(q.ctx||'').trim().length>=90?'passage:':'question:');
+ beginLearningWindow(windowPrefix+session.lessonId+':'+current+':'+q.w.w);
  $('learnType').textContent=session.preparation.plans[current]?.minimumPractice?'보충 복습':STAGE_LABELS[q.stage]||(session.mode==='level'?'시작 수준 확인':session.mode==='review'?'집중 복습':'오늘의 학습');
  if($('learningPath'))$('learningPath').textContent=session.masteryPolicy?'떠올리기 → 문장 복습 → 새 어휘 → 문장 만들기':session.guidedPolicy===GUIDED_LEARNING_POLICY?'예정 복습 → 새 어휘 뜻과 쓰임 → 내 문장 → 연결 독해':studyHistory.isBreadthRound(session)&&!session.sentenceCyclePolicy
  ?'핵심 어휘 의미 확인 '+sessionUsageCount(session)+'/'+session.baseWords.length+'개 · 어휘 확장 독해 2문제 · 미숙달 어휘는 자동 복습'

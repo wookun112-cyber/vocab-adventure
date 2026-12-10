@@ -8,7 +8,7 @@ import {isEditoriallyRetired} from '../lib/learning-model.js';
 import {renderContext} from './build-level-four-bank.mjs';
 const rows=JSON.parse(gunzipSync(Buffer.from(levelFourArchive,'base64')));
 assert.equal(rows.length,249);assert.equal(rows.reduce((n,r)=>n+r.questions.length,0),2490);
-assert.equal(authoredCurriculum(AUTHORED_OWNER).filter(r=>r.band===4).length,245);
+assert.equal(authoredCurriculum(AUTHORED_OWNER).filter(r=>r.band===4).length,253);
 for(const row of rows.filter(r=>!isEditoriallyRetired(r.word))){
  const used=[];
  for(const type of ['mc_context','mc_usage','subjective_recall','subjective_use'])for(let i=0;i<(type==='subjective_use'?1:3);i++){

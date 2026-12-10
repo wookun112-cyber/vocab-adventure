@@ -7,10 +7,10 @@ import vm from 'node:vm';
 import {isLearningTarget,isContextOnlyExpression,buildLearningPlan,selectLevelReviews} from '../lib/learning-model.js';
 import {makePreparedPlan} from '../lib/prepared-plan.js';
 const audit=JSON.parse(fs.readFileSync(new URL('../lib/descriptive-expressions.json',import.meta.url)));
-assert.equal(audit.length,1511);
+assert.equal(audit.length,1491);
 for(const phrase of audit){assert.equal(isLearningTarget(phrase),false,phrase);assert.equal(isLearningTarget(phrase.replace(/\s/gu,'')),false,phrase+' joined');}
 for(const phrase of ['상징적 장치','상징적장치','상징적\u00a0장치','서술 관점','감정 표현','근거의 적절성','협상 결렬','성찰적 관점','성찰적관점','새로운 설명 구절'])assert.equal(isContextOnlyExpression(phrase),true);
-for(const word of ['상징','장치','서술','관점','표현','감정','격차','적응력','목적지','시행착오','책가방','역지사지','탄소 중립','먹이 사슬','발이 넓다'])assert.equal(isLearningTarget(word),true,word+' retained');
+for(const word of ['상징','장치','서술','관점','표현','감정','격차','적응력','목적지','시행착오','책가방','역지사지','탄소 중립','먹이 사슬','발이 넓다','높임 표현','관용 표현','내적 갈등','글의 짜임','권력 분립','대의 민주주의','공정 거래','감각 기관','기체의 압력','독립 변인'])assert.equal(isLearningTarget(word),true,word+' retained');
 const core={w:'상징',d:'다른 뜻을 나타내는 구체적 대상',band:3,cat:'국어'},phrase={w:'상징적 장치',d:'다른 뜻을 나타내는 표현 장치',band:3,cat:'국어'};
 const learner={difficulty:3,words:{'상징적 장치':{seen:9,wrong:1},'상징':{seen:2,wrong:1}}};
 const before=JSON.stringify(learner);
@@ -35,4 +35,4 @@ ctx.req={method:'POST',headers:{authorization:'Bearer test'},body:{band:3,count:
 await vm.runInContext('handler(req,res)',ctx);
 assert.equal(ctx.res.code,200);assert.deepEqual(Array.from(response.words,w=>w.w).sort(),['상징','시행착오'].sort());
 assert.equal(response.paidGenerationCalls,0);assert.equal(authCalls,1);
-console.log('Descriptive targets verified: 1,511 audited phrases and joined spellings excluded; imported invalid phrases blocked without paid generation; core words, lexical compounds and independent idioms retained; all plan modes/review selection preserve old records.');
+console.log('Descriptive targets verified: 1,491 audited phrases and joined spellings excluded; imported invalid phrases blocked without paid generation; 20 textbook concepts, core words, lexical compounds and independent idioms retained; all plan modes/review selection preserve old records.');

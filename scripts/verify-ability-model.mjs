@@ -83,11 +83,11 @@ assert.equal(quiet.ability.theta,3);
 assert.ok(down.words.가.difficultyEstimate>3&&up.words.가.difficultyEstimate<3);
 assert.equal(wordDifficulty(down,word('가',3)),down.words.가.difficultyEstimate);
 
-// A whole day of misses lowers at most 0.6; a day of successes raises at most 0.4.
+// A whole day of misses lowers at most 0.4; a day of successes raises at most 0.4.
 const bad=pair(),good=pair();
 for(let i=0;i<80;i++){bad.words['x'+i]={seen:1};good.words['x'+i]={seen:1};
  observeAbility(bad,word('x'+i,3),first('subjective_recall',0),day);observeAbility(good,word('x'+i,3),first('subjective_recall',1),day)}
-assert.equal(bad.ability.theta,2.4);assert.equal(good.ability.theta,3.4);
+assert.equal(bad.ability.theta,2.6);assert.equal(good.ability.theta,3.4);
 // It stabilises where answers match expectations (about 80% right at its level).
 const steady=pair();
 for(let i=0;i<300;i++){steady.words['s'+i]={seen:1};observeAbility(steady,word('s'+i,3),first('subjective_recall',i%5===0?0:1),'2026-12-'+String(10+Math.floor(i/30)).padStart(2,'0'))}

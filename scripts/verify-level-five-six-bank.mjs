@@ -8,8 +8,8 @@ import {isEditoriallyRetired} from '../lib/learning-model.js';
 import {renderContext} from './build-level-five-six-bank.mjs';
 const rows=JSON.parse(gunzipSync(Buffer.from(levelFiveSixArchive,'base64')));
 assert.equal(rows.length,612);assert.equal(rows.reduce((n,r)=>n+r.questions.length,0),6120);
-assert.equal(authoredCurriculum(AUTHORED_OWNER).filter(r=>r.band===5).length,367);
-assert.equal(authoredCurriculum(AUTHORED_OWNER).filter(r=>r.band===6).length,233);
+assert.equal(authoredCurriculum(AUTHORED_OWNER).filter(r=>r.band===5).length,374);
+assert.equal(authoredCurriculum(AUTHORED_OWNER).filter(r=>r.band===6).length,235);
 assert.equal(rows.filter(r=>r.band===5).length,377);assert.equal(rows.filter(r=>r.band===6).length,235);
 for(const row of rows.filter(r=>!isEditoriallyRetired(r.word))){
  const used=[];

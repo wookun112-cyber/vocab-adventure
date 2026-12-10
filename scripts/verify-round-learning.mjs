@@ -81,11 +81,11 @@ const n=retry.run('current');retry.node('answer').value='입력하던 문장';re
 const saved=JSON.parse(retry.run('JSON.stringify(child().activeLesson)')),before=JSON.stringify(saved.results);
 retry.run('session.preparation.cancel();session=null');await retry.run('resumeLesson(child().activeLesson)');
 assert.equal(retry.run('session.roundNumber'),saved.roundNumber);assert.equal(retry.run('session.activeMs'),saved.activeMs);assert.equal(retry.run('JSON.stringify(session.results)'),before);
-// The clock gets ten seconds from actual activity, never the full grading wait.
+// The writing clock allows 50s of thinking before pausing, never the full grading wait.
 const clock=round(0);clock.run("session.results=[];current=0;session.studyDays={};session.studyTimeInitialized=true;session.activeMs=0;show('learn');renderQuestion()");
-clock.advance(45000);clock.run('pauseLearningClock()');assert.equal(clock.run('activeTime()'),10000);
-clock.advance(300000);assert.equal(clock.run('activeTime()'),10000);
-clock.run('session.waitingForGrading=true;markStudyActivity({isTrusted:true})');clock.advance(300000);assert.equal(clock.run('activeTime()'),10000);
+clock.advance(120000);clock.run('pauseLearningClock()');assert.equal(clock.run('activeTime()'),50000);
+clock.advance(300000);assert.equal(clock.run('activeTime()'),50000);
+clock.run('session.waitingForGrading=true;markStudyActivity({isTrusted:true})');clock.advance(300000);assert.equal(clock.run('activeTime()'),50000);
 // Historical numbers, duplicates and true total time remain stable and separate.
 const legacy={sessions:[{lessonId:'a',date:'2026-10-18',mode:'daily',activeMinutes:25,total:10,good:10,wrong:0},{lessonId:'a',date:'2026-10-18',mode:'daily',activeMinutes:12,total:5,good:4,wrong:1},{lessonId:'b',date:'2026-10-18',mode:'review',activeMinutes:19,total:9,good:8,wrong:1}]};
 const hist=studyHistory.historyFor(legacy),rows=studyHistory.roundHistoryRows(legacy,hist);

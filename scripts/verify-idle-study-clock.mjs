@@ -78,7 +78,7 @@ const row=authoredCurriculum(AUTHORED_OWNER).find(w=>w.word==='의견');
 const w={w:row.word,d:row.definition,band:2,cat:row.domain,source:'fixed'};
 const topups=buildStudyTopups({difficulty:2,words:{}},AUTHORED_OWNER,[w.w],'idle');
 const source=patchStuckPreparation(fs.readFileSync(new URL('../app.js',import.meta.url),'utf8')).replace(/^import[^\n]+\n/gm,'').split("window.addEventListener('beforeinstallprompt'")[0];
-function fixture({elapsed=0,type='subjective_use',saved=null}={}){
+function fixture({elapsed=0,type='subjective_recall',saved=null}={}){
  let now=start,nextTimer=0;
  const timers=new Map(),nodes=new Map(),alerts=[],requests=[];
  class ClockDate extends Date{constructor(...args){super(...(args.length?args:[now]))}static now(){return now}}
@@ -104,6 +104,17 @@ function fixture({elapsed=0,type='subjective_use',saved=null}={}){
  if(saved){context.saved=saved;run('state=mergeState(saved);pauseLearningClock();session=null')}
  return f;
 }
+
+// Thinking screens ('writing:' / 'reading:' / 'passage:') keep a 50s idle budget, while ordinary MC keeps 10s.
+const writingThink=fixture({type:'subjective_use'});
+writingThink.node('answer').value='글쓰기 구상 중';
+writingThink.advance(30000);assert.equal(writingThink.run('activeTime()'),30000);assert.ok(writingThink.run('Number.isFinite(session.clockStarted)'));
+writingThink.advance(20000);assert.equal(writingThink.run('activeTime()'),50000);assert.equal(writingThink.run('session.clockStarted'),null);
+const readWin={lessonId:'read-win',activeMs:0,clockStarted:start};
+studyHistory.beginStudyWindow(readWin,'reading:lesson:passage1:0',start);
+assert.equal(studyHistory.activeStudyTime(readWin,start+35000),35000);
+studyHistory.captureStudyClock(readWin,start+180000);
+assert.equal(readWin.activeMs,50000);
 
 const writing=fixture();
 for(let i=0;i<9;i++){writing.advance(10000);writing.run('markStudyActivity({isTrusted:true})')}
@@ -153,12 +164,14 @@ assert.equal(upgraded.run('session.clockStarted'),null);
 assert.equal(upgraded.run('child().studyHistory.entries["idle-fixture"].days["2026-10-12"].activeMs'),20000);
 
 // A genuine submission resumes even after the idle stop; AI wait stays excluded.
-f.run('hintLevel=0');f.node('answer').value='친구와 의견을 나누어 여행 계획을 정했다.';
-f.setFetch(url=>{assert.equal(url,'/api/grade');f.advance(100000);return {ok:true,json:async()=>({score:1,contextSuccess:true,feedback:'정확하게 사용했어요.'})}});
-await f.run('gradeCurrent(false)');assert.equal(f.run('session.results.length'),1);assert.equal(f.run('activeTime()'),10000);
-assert.ok(f.run('Number.isFinite(session.clockStarted)'));assert.doesNotMatch(f.node('studyTime').textContent,/일시정지/);
-f.advance(10000);assert.equal(f.run('activeTime()'),20000);
-f.advance(100000);assert.equal(f.run('activeTime()'),20000,'feedback screen idling is bounded too');
+let gradeFixture=fixture({type:'subjective_use'});
+gradeFixture.advance(50000);assert.equal(gradeFixture.run('session.clockStarted'),null);
+gradeFixture.run('hintLevel=0');gradeFixture.node('answer').value='친구와 의견을 나누어 여행 계획을 정했다.';
+gradeFixture.setFetch(url=>{assert.equal(url,'/api/grade');gradeFixture.advance(100000);return {ok:true,json:async()=>({score:1,contextSuccess:true,feedback:'정확하게 사용했어요.'})}});
+await gradeFixture.run('gradeCurrent(false)');assert.equal(gradeFixture.run('session.results.length'),1);assert.equal(gradeFixture.run('activeTime()'),50000);
+assert.ok(gradeFixture.run('Number.isFinite(session.clockStarted)'));assert.doesNotMatch(gradeFixture.node('studyTime').textContent,/일시정지/);
+gradeFixture.advance(10000);assert.equal(gradeFixture.run('activeTime()'),60000);
+gradeFixture.advance(100000);assert.equal(gradeFixture.run('activeTime()'),100000,'feedback screen idling is bounded too');
 
 // Fast objective answers preserve their real duration and restart measurement.
 const mc=fixture({type:'mc_usage'});mc.advance(2500);mc.run('selectedOption=session.queue[current].opts.findIndex(o=>o.ok)');await mc.run('gradeCurrent(false)');
@@ -173,11 +186,11 @@ assert.equal(cp.activeMs,Object.values(cp.studyDays).reduce((n,d)=>n+d.activeMs,
 assert.equal(cp.activeMs,10000-cp.studyIdle.remainingMs);
 
 // Delayed timer delivery never inflates the minimum-20m completion test.
-const short=fixture({elapsed:18*60000});short.advance(100000,false);
-assert.equal(short.run('activeTime()'),18*60000+10000);assert.equal(short.run('minimumStudyReached(session,activeTime())'),false);
+const short=fixture({elapsed:18*60000,type:'subjective_use'});short.advance(100000,false);
+assert.equal(short.run('activeTime()'),18*60000+50000);assert.equal(short.run('minimumStudyReached(session,activeTime())'),false);
 short.run("applyResult(session.queue[current],'○','정확한 문장입니다.','',{credit:1,contextSuccess:true,hintUsed:false,revealed:false})");await short.run('nextQuestion()');
 assert.equal(short.run('child().sessions.length'),0);assert.equal(short.run('session.timeAddedWords.length'),1);
-assert.equal(short.run('activeTime()'),18*60000+10000,'no idle padding is carried into the added word');
+assert.equal(short.run('activeTime()'),18*60000+50000,'no idle padding is carried into the added word');
 
 // Cross-profile callbacks and old completed history remain isolated.
 const other=fixture();other.run('session=null;state.selected="inseong"');other.advance(180000);assert.equal(other.run('child().sessions.length'),0);assert.equal(other.run('child().activeLesson'),undefined);
@@ -265,7 +278,7 @@ assert.equal(nextDayCap.run('child().lastStudyDate'),'2026-10-12');
 assert.equal(nextDayCap.run('studyHistory.dailyStudyTime(child(),child().activeLesson,Date.now())'),0);
 assert.equal(nextDayCap.run('child().activeLesson.pendingAnswer'),'닫기 직전 작성 중');
 // Real foreground delivery, not just the archive helper, uses submission dates.
-const delayed=fixture();
+const delayed=fixture({type:'subjective_use'});
 delayed.run("applyGradedAnswer(session.queue[0],{score:1,contextSuccess:true,feedback:'확인'},{id:'old-job',answer:'나의 의견을 말했다.',hintUsed:false,submittedAt:Date.now()-86200000,submittedDay:dateAfter(today(),-1)})");
 assert.equal(delayed.run('session.results[0].studyDate'),'2026-10-11');
 assert.equal(delayed.run('session.results[0].evidence.date'),'2026-10-11');
@@ -274,7 +287,7 @@ assert.equal(delayed.run('child().words.의견.nextReviewAt'),'2026-10-18');
 assert.equal(delayed.run('session.results[0].levelEligible'),false);
 assert.equal(delayed.run('child().studyHistory.entries[session.lessonId].days["2026-10-11"].good'),1);
 for(const score of [0,1]){
- const newer=fixture();
+ const newer=fixture({type:'subjective_use'});
  newer.run("Object.assign(wordState('의견'),{lastExposureAt:today(),lastFeedbackDate:today(),usageConfirmedAt:today(),usageConfirmedStamp:Date.now(),nextReviewAt:dateAfter(today(),14),recallStage:4,streak:5})");
  newer.run(`applyGradedAnswer(session.queue[0],{score:${score},contextSuccess:${score===1},feedback:'확인'},{id:'old-job',answer:'나의 의견을 말했다.',hintUsed:false,submittedAt:Date.now()-86200000,submittedDay:dateAfter(today(),-1)})`);
  assert.equal(newer.run('child().words.의견.nextReviewAt'),'2026-10-26');
