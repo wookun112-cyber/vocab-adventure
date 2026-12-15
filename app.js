@@ -1200,7 +1200,7 @@ function assignScenarios(plans){
  }
  return plans;
 }
-function validPreparedQuestion(q,plan,historical=false){return q?.w?.w===plan?.w?.w&&q.type===plan.type&&(!plan.needsCard||!!q.learningCard?.example)&&(authoredQuestionValid(q,authUser?.id)||sentenceUseQuestionValid(q,plan,historical)||(plan.masteryKind&&masteryChoiceValid(q,plan))||(q.validation?.deterministic===true&&q.validation?.aiVerified===true&&q.validation?.checks?.coherentSituation===true))}
+function validPreparedQuestion(q,plan,historical=false){return q?.w?.w===plan?.w?.w&&q.type===plan.type&&(!plan.needsCard||!!q.learningCard?.example)&&(authoredQuestionValid(q,authUser?.id)||sentenceUseQuestionValid(q,plan,historical)||(plan.masteryKind&&masteryChoiceValid(q,plan,historical))||(q.validation?.deterministic===true&&q.validation?.aiVerified===true&&q.validation?.checks?.coherentSituation===true))}
 function questionPassageKeys(q){return passageKeys(q.ctx,(q.opts||[]).map(o=>o.t))}
 function savePreparation(p){
  if(p.adopted||p.cancelled)return;

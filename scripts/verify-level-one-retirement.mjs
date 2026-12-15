@@ -9,7 +9,7 @@ import {prepare} from '../api/prepare-worker.js';
 import {browserQuestion} from '../lib/prepared-plan.js';
 import {sentenceUseQuestion,sentenceUseQuestionValid,SENTENCE_USE_REVISION} from '../lib/sentence-use-template.js';
 import {DELIVERY_POLICY,localPracticeQuestion} from '../lib/local-delivery.js';
-import {DAILY_POLICY} from '../lib/daily-practice.js';
+import {DAILY_POLICY,masteryChoiceQuestion,masteryChoiceValid} from '../lib/daily-practice.js';
 
 assert.equal(model.RETIRED_LEVEL_ONE_WORDS.length,553);
 assert.equal(new Set(model.RETIRED_LEVEL_ONE_WORDS).size,553);
@@ -32,6 +32,17 @@ assert.equal(sentenceUseQuestion({id:'1',word:old.w,definition:old.d,band:1,doma
 assert.equal(sentenceUseQuestionValid(oldQuestion,plan(old,0)),false);
 assert.equal(sentenceUseQuestionValid(oldQuestion,plan(old,0),true),true,'exact historical receipts can be restored without issuing them again');
 assert.equal(sentenceUseQuestionValid({...oldQuestion,q:'위조한 안내'},plan(old,0),true),false);
+const masteryPlan={id:'1',w:old,type:'mc_usage',stage:'bridge',review:true,needsCard:false,taskDemand:'standard',practiceOnly:false,masteryKind:'choice'};
+const masteryCandidates=[
+ {w:'의견',d:'어떤 일에 대한 생각이나 판단',band:2,cat:'국어'},
+ {w:'기온',d:'공기의 따뜻함과 차가움의 정도',band:2,cat:'과학'},
+ {w:'교통',d:'사람이나 물건이 오고 가는 일',band:2,cat:'사회'},
+ {w:'모둠',d:'여러 사람이 함께 하는 작은 집단',band:2,cat:'생활'}
+];
+const oldMasteryQ=masteryChoiceQuestion(masteryPlan,masteryCandidates);
+assert.ok(oldMasteryQ);
+assert.equal(masteryChoiceValid(oldMasteryQ,masteryPlan),false,'new mastery choices still reject retired bands');
+assert.equal(masteryChoiceValid(oldMasteryQ,masteryPlan,true),true,'answered legacy mastery choices can be restored without reissuing');
 const plans=[plan(old,0),plan(old,1),plan(active,2),plan(active,3)],newQuestion=browserQuestion(newRaw,plans[2]);
 const saved={version:1,engine:'11.0.0',id:'retirement-test',account:'family',profile:'guest',mode:'daily',model:model.LEARNING_MODEL,created:Date.now(),difficulty:1.8,ability:1.8,
  completionPolicy:DAILY_POLICY,reviewPolicy:model.REVIEW_POLICY,plans,ready:[[0,oldQuestion],[2,newQuestion],[3,{...newQuestion}]],target:4,baseCount:4,baseWords:[old,active],newWords:[old.w,active.w],
@@ -62,6 +73,10 @@ f.run('child().activeLesson=saved');const oldStats=f.run("JSON.stringify(child()
 await f.run('resumeLesson(saved)');assert.equal(f.run('current'),1);assert.equal(f.run('session.queue[current].w.w'),active.w);assert.equal(f.run('session.results.length'),1);
 assert.equal(f.node('answer').value,'');assert.equal(f.run("JSON.stringify(child().words['아기'])"),oldStats);assert.equal(f.run('child().difficulty'),1.8);
 f.run('checkpointSession()');assert.equal(f.run('child().activeLesson.deferredVocabulary.currentDraft.answer'),saved.pendingAnswer);
+const masterySaved={...structuredClone(saved),engine:f.run('PREPARATION_ENGINE'),id:'retirement-mastery-test',plans:[masteryPlan,plan(active,1)],ready:[[0,oldMasteryQ],[1,browserQuestion(newRaw,plan(active,1))]],
+ results:[{word:old.w,type:'mc_usage',result:'제외',credit:null,excludedFromVocabulary:true}],nextIndex:1,target:2,baseCount:2,baseWords:[active],newWords:[],introWords:[],introCursor:0,introDone:true};
+const mf=fixture();mf.ctx.masterySaved=masterySaved;mf.run('child().activeLesson=masterySaved');
+await mf.run('resumeLesson(masterySaved)');assert.equal(mf.run('current'),1);assert.equal(mf.run('session.queue[current].w.w'),active.w);assert.ok(!mf.alerts.some(x=>x.includes('검수 정보')));
 f.run('renderVocabularyOverview()');assert.equal((f.node('vocabularyLevels').innerHTML.match(/data-vocabulary-band=/g)||[]).length,8);assert.ok(!f.node('vocabularyLevels').innerHTML.includes('data-vocabulary-band="1"'));
 const journal={sessions:[]},past={lessonId:'past',mode:'daily',activeMs:120000,clockStarted:null,studyFallbackDay:'2026-10-11',results:saved.results};
 history.recordStudySession(journal,past,Date.now(),true);const daily=history.dailyStudyRows(journal);assert.equal(daily[0].total,1);assert.equal(daily[0].good,1);assert.equal(daily[0].accuracy,100);assert.equal(daily[0].activeMs,120000);
