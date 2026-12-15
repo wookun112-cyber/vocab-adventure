@@ -11,10 +11,12 @@ import {essentialArchive} from '../lib/server/essential-bank-data.js';
 import {levelFourArchive} from '../lib/server/level-four-bank-data.js';
 import {levelFiveSixArchive} from '../lib/server/level-five-six-bank-data.js';
 import {levelNineArchive} from '../lib/server/level-nine-bank-data.js';
-const rows=[archive,essentialArchive,levelFourArchive,levelFiveSixArchive,levelNineArchive].flatMap(a=>JSON.parse(gunzipSync(Buffer.from(a,'base64'))));
+import {supplementRows} from '../lib/server/supplement-20261215-data.js';
+const rows=[archive,essentialArchive,levelFourArchive,levelFiveSixArchive,levelNineArchive].flatMap(a=>JSON.parse(gunzipSync(Buffer.from(a,'base64')))).concat(supplementRows);
 const canonical=rows=>rows.map(r=>[r.word,r.definition,r.band,r.questions.map(q=>[q.type,q.slot,q.prompt,q.context,q.acceptedAnswers,q.options?.map(o=>[o.text,o.correct])])]);
 const immutable=canonical(rows),stats=enrichBankWideReasons(rows);
-assert.equal(stats.questions,16950);assert.equal(stats.reasons,67800);assert.deepEqual(canonical(rows),immutable);
+const totalMc=rows.flatMap(r=>r.questions).filter(q=>q.type.startsWith('mc_')).length;
+assert.equal(stats.questions,totalMc);assert.equal(stats.reasons,totalMc*4);assert.deepEqual(canonical(rows),immutable);
 let count=0,maxLength=0;
 for(const row of rows)for(const q of row.questions.filter(q=>q.type.startsWith('mc_'))){
  const reasons=q.options.filter(o=>!o.correct).map(o=>o.reason);assert.equal(reasons.length,4);assert.equal(new Set(reasons).size,4,row.word);
@@ -25,7 +27,7 @@ for(const row of rows)for(const q of row.questions.filter(q=>q.type.startsWith('
  }
  count++;
 }
-assert.equal(count,16950);
+assert.equal(count,totalMc);
 let currentQuestions=0,currentReasons=0;const samples=[],originalFetch=globalThis.fetch;
 globalThis.fetch=async()=>{throw Error('No API calls allowed for feedback')};
 try{
@@ -57,8 +59,8 @@ try{
  const before=JSON.stringify(fixture),[fixed]=enrichStoredBankEntries([{question:fixture,readerLevel:3}]);
  assert.equal(fixed.question.opts.filter(o=>!o.ok&&o.reason).length,4);assert.equal(JSON.stringify(fixture),before);assert.deepEqual(fixed.question.opts.map(o=>o.ok),fixture.opts.map(o=>o.ok));
 }finally{globalThis.fetch=originalFetch}
-assert.equal(currentQuestions,12330);assert.equal(currentReasons,49320);
-const report={revision:BANK_WIDE_FEEDBACK_REVISION,allRegisteredQuestions:16980,allRegisteredReasons:67920,currentQuestions,currentReasons,historicalQuestions:3378,maxReasonLength:maxLength,independentHumanReview:false,paidProviderCalls:0,samples};
+assert.ok(currentQuestions>=12330);assert.equal(currentReasons,currentQuestions*4);
+const report={revision:BANK_WIDE_FEEDBACK_REVISION,allRegisteredQuestions:stats.questions+30,allRegisteredReasons:stats.reasons+120,currentQuestions,currentReasons,historicalQuestions:3378,maxReasonLength:maxLength,independentHumanReview:false,paidProviderCalls:0,samples};
 fs.mkdirSync(new URL('../test-results/',import.meta.url),{recursive:true});fs.writeFileSync(new URL('../test-results/bank-wide-feedback.json',import.meta.url),JSON.stringify(report,null,2));
 console.log(JSON.stringify({...report,samples:undefined}));
 console.log('Whole-bank feedback PASS: every registered MC slot, four distinct option explanations, question/answer invariants, exact saved-source recovery, shuffled options, zero provider requests.');

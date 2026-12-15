@@ -12,7 +12,7 @@ import {authoredQuestion} from '../api/authored-bank.js';
 import {AUTHORED_OWNER} from '../lib/authored-policy.js';
 
 const targets=[{w:'추산',d:'짐작으로 수나 양을 계산함',band:5,cat:'국어'},
- {w:'예측',d:'근거나 정보를 바탕으로 앞으로를 미리 판단함',band:3,cat:'사고'}];
+ {w:'견본낱말',d:'시험을 위해 만든 임시 낱말',band:3,cat:'국어'}];
 const itemFor=(w,i=0)=>({id:String(i),word:w.w,definition:w.d,domain:w.cat,band:w.band,readerLevel:w.band,type:'subjective_use',review:true,needsCard:false});
 const client=vm.createContext({studyHistory,AUTHORED_REVISION,authoredQuestionValid,sentenceUseQuestionValid,DELIVERY_POLICY,localPracticeQuestion,AbortSignal,console,setTimeout,clearTimeout,
  document:{getElementById:()=>({classList:{add(){},remove(){},toggle(){}},style:{}}),querySelectorAll:()=>[]},

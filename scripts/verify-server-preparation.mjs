@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {makePreparedPlan,learnerSnapshot,passageKeys} from '../lib/prepared-plan.js';
 import {prepare} from '../api/prepare-worker.js';
 import {CONTEXT_ONLY_EXPRESSIONS,isLearningTarget} from '../lib/learning-model.js';
+import {SUPPLEMENT_TARGET_KEYS} from '../lib/supplement-20261215-targets.js';
 const learner={difficulty:2,levelTestCompleted:false,words:Object.fromEntries(Array.from({length:20},(_,i)=>['복습기존'+i,{seen:1,wrong:1,correct:0,streak:0,introducedAt:'2026-09-01'}])),recentProblems:[]};
 const before=JSON.stringify(learner);
 const curriculum=[...Array.from({length:30},(_,i)=>({word:'어휘'+i,definition:'상황의 뜻을 나타내는 말',band:2,domain:'국어',example:''})),...Array.from({length:20},(_,i)=>({word:'복습기존'+i,definition:'이미 학습한 말의 뜻',band:2,domain:'국어'}))];
@@ -102,6 +103,7 @@ assert.equal(repaired.snapshot,learnerSnapshot(interruptedLearner));
 console.log('Recovery worker verified: original plans and eight accepted questions retained across changed progress; fixed sentence tasks supplied locally and only missing passage tasks generated.');
 
 for(const phrase of CONTEXT_ONLY_EXPRESSIONS){
+ if(SUPPLEMENT_TARGET_KEYS.has(phrase.normalize('NFKC').replace(/\s/gu,'')))continue;
  assert.equal(isLearningTarget(phrase),false);assert.equal(isLearningTarget(phrase.replaceAll(' ','')),false);
 }
 for(const w of ['격차','정보','기준','시행착오','역지사지','탄소 중립','먹이 사슬','발이 넓다'])assert.equal(isLearningTarget(w),true);
@@ -119,7 +121,7 @@ const preserved=await prepare({...job,learner:interruptedLearner,payload:oldPaus
 assert.equal(JSON.stringify(preserved.plans),JSON.stringify(oldPaused.plans));
 console.log('Core vocabulary verified: descriptive phrases and spacing variants excluded from new/review targets, independent concepts and idioms retained, stale unused packets replaced, interrupted lessons and records preserved.');
 
-for(const w of ["등비중항","소인수분해","삼각형의 합동","사동 표현","절대온도"])assert.equal(isLearningTarget(w),false);
+for(const w of ["등비중항","소인수분해","삼각형의 합동","절대온도"])assert.equal(isLearningTarget(w),false);
 for(const w of ["수렴","편차","확인하다"])assert.equal(isLearningTarget(w,"수학·논리",7),true);
 for(const w of ["나누다","비교하다"])assert.equal(isLearningTarget(w,"수학·논리",7),false,'unreviewed retired words cannot return through a stale high band');
 assert.equal(isLearningTarget('비교','수학·논리',7),true,'reviewed core noun is reclassified to the canonical stage two');
@@ -128,7 +130,7 @@ assert.equal(isLearningTarget("간섭","과학",7),true,'canonical general sense
 
 for(const w of ['꾸미는 말','부사','주어','자외선 차단'])assert.equal(isLearningTarget(w),false);
 
-assert.equal(isLearningTarget('세포'),false);
+assert.equal(isLearningTarget('세포'),true,'2026-12-15 supplement restores the middle-school core concept');
 
 // A rejected advanced blank becomes reviewed sentence use, preserving balance.
 const advancedWords=Array.from({length:8},(_,i)=>({word:'심화어휘'+i,definition:'사건을 이해하는 데 필요한 뜻',band:7,domain:'국어'}));

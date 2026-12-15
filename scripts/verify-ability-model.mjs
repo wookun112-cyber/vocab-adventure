@@ -53,6 +53,18 @@ const doubleLowered=learner({
 for(const [i,w] of vocab.entries())doubleLowered.words[w]={seen:3,introducedAt:'2026-11-01',independentCorrect:i<15?2:0,wrong:i<15?0:1};
 assert.equal(restartAbility(doubleLowered,day),true);
 assert.ok(doubleLowered.ability.theta>=2.6&&doubleLowered.ability.theta<=3.4,'recovers from 2.0 floor using original anchor + cumulative words: '+doubleLowered.ability.theta);
+// Cumulative words must use the stored full/partial/wrong outcomes, not only
+// the sparse independentCorrect counter, or long histories collapse to ~6%.
+const realistic=learner({difficulty:3.2,words:Object.fromEntries(Array.from({length:60},(_,i)=>['누적단어'+i,{seen:3,introducedAt:'2026-11-01',correct:13,assisted:4,wrong:5,independentCorrect:1}]))});
+const cumulative=delayedEvidenceLevel(realistic,'2026-12-10',3);
+assert.ok(cumulative&&cumulative.cumulativeWords===60);
+assert.ok(cumulative.success>=65&&cumulative.success<=71,'stored correct/assisted/wrong outcomes restore realistic cumulative accuracy: '+cumulative.success);
+// Accounts already at the current revision and difficulty are not restarted
+// or overwritten when the code is deployed.
+for(const level of [4.0,2.8]){
+ const current=learner({difficulty:level,ability:{policy:ABILITY_POLICY,theta:level,n:80,day,dayStart:level,closes:{[day]:level},start:{from:level,revision:ABILITY_START_REVISION}}});
+ assert.equal(restartAbility(current,day),false);assert.equal(ensureAbility(current,day).theta,level);assert.equal(current.difficulty,level);
+}
 const settled=learner({difficulty:3.8,learningEvidence:delayed(20,22),ability:{policy:ABILITY_POLICY,theta:3.8,n:90,day,dayStart:3.8,closes:{},start:{from:3.9}}});
 assert.equal(restartAbility(settled,day),true);assert.equal(settled.ability.theta,3.8,'an estimate with its own evidence is kept');
 // Nothing starts implicitly: a learner without an estimate keeps the old rules.

@@ -8,10 +8,12 @@ import {archive} from './authored-bank-data.js';
 import {essentialArchive} from '../lib/server/essential-bank-data.js';
 import {levelFiveSixArchive} from '../lib/server/level-five-six-bank-data.js';
 import {levelFourArchive} from '../lib/server/level-four-bank-data.js';
+import {supplementRows} from '../lib/server/supplement-20261215-data.js';
+import {normalizeBankRows} from '../lib/server/bank-classification-v20261215.js';
 import {AUTHORED_REVISION,AUTHORED_LEGACY_REVISION,AUTHORED_OWNER} from '../lib/authored-policy.js';
 import {QUESTION_POLICY,calibratedWord,inTargetBand,isCoverageWord,sentenceWritingTask,isRetiredVocabulary} from '../lib/learning-model.js';
 import {passageKeys} from '../lib/prepared-plan.js';
-const originalRows=JSON.parse(gunzipSync(Buffer.from(archive,'base64')).toString('utf8'));
+const originalRows=normalizeBankRows(JSON.parse(gunzipSync(Buffer.from(archive,'base64')).toString('utf8')));
 const supplementalRows=JSON.parse(gunzipSync(Buffer.from(essentialArchive,'base64')).toString('utf8'));
 const supplementalWords=new Set(supplementalRows.map(r=>r.word));
 const levelFourRows=JSON.parse(gunzipSync(Buffer.from(levelFourArchive,'base64')).toString('utf8'));
@@ -21,9 +23,10 @@ const levelFiveSixWords=new Set(levelFiveSixRows.map(r=>r.word));
 const previousRows=[...originalRows.filter(r=>!supplementalWords.has(r.word)&&!levelFourWords.has(r.word)),...supplementalRows.filter(r=>!levelFourWords.has(r.word)),...levelFourRows];
 const levelNineRows=JSON.parse(gunzipSync(Buffer.from(levelNineArchive,'base64')).toString('utf8'));
 const conceptRows=JSON.parse(gunzipSync(Buffer.from(conceptArchive,'base64')).toString('utf8'));
-const rows=[...previousRows.filter(r=>!levelFiveSixWords.has(r.word)),...levelFiveSixRows,...levelNineRows];
+const supplementWords=new Set(supplementRows.map(r=>r.word));
+const rows=[...previousRows.filter(r=>!levelFiveSixWords.has(r.word)&&!supplementWords.has(r.word)),...levelFiveSixRows.filter(r=>!supplementWords.has(r.word)),...levelNineRows.filter(r=>!supplementWords.has(r.word)),...supplementRows];
 export const choiceFeedbackStats=Object.freeze(enrichChoiceReasons([...rows,...conceptRows]));
-const feedbackRows=[...originalRows,...supplementalRows,...levelFourRows,...levelFiveSixRows,...levelNineRows,...conceptRows];
+const feedbackRows=[...originalRows,...supplementalRows,...levelFourRows,...levelFiveSixRows,...levelNineRows,...conceptRows,...supplementRows];
 const feedbackLexicon=new Map();for(const row of feedbackRows)if(!feedbackLexicon.has(row.word))feedbackLexicon.set(row.word,row.definition);
 const enrichedRows=new WeakSet();
 // Hints must point at material the learner can see: scene questions have no
@@ -42,7 +45,7 @@ const recoveredExample=rows.find(w=>w.word==='회복');
 if(recoveredExample&&!recoveredExample.example)recoveredExample.example='비에 젖었던 운동장이 마르자 원래 모습을 회복했어요.';
 const allRows=[...rows,...conceptRows];
 const byWord=new Map(allRows.map(row=>[row.word,row]));
-export const authoredStats=Object.freeze({revision:AUTHORED_REVISION,words:rows.length,questions:rows.reduce((n,w)=>n+w.questions.length,0),supplementalWords:supplementalRows.length,supplementalQuestions:supplementalRows.reduce((n,w)=>n+w.questions.length,0),conceptWords:conceptRows.length,conceptQuestions:conceptRows.reduce((n,w)=>n+w.questions.length,0),independentReviewComplete:false});
+export const authoredStats=Object.freeze({revision:AUTHORED_REVISION,words:rows.length,questions:rows.reduce((n,w)=>n+w.questions.length,0),supplementalWords:supplementalRows.length,supplementalQuestions:supplementalRows.reduce((n,w)=>n+w.questions.length,0),conceptWords:conceptRows.length,conceptQuestions:conceptRows.reduce((n,w)=>n+w.questions.length,0),batchWords:supplementRows.length,batchQuestions:supplementRows.reduce((n,w)=>n+w.questions.length,0),independentReviewComplete:false});
 export function authoredCurriculum(account){return account===AUTHORED_OWNER?allRows.filter(w=>!isRetiredVocabulary(w)).map(({questions,...w})=>({...w,definition:w.definition})):[]}
 const recallAlternatives={
  '묻다':['질문','물어보'],'기르다':['키'],'도와주다':['도왔','도왔다','도와요'],

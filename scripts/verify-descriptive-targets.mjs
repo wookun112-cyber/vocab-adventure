@@ -6,9 +6,10 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {isLearningTarget,isContextOnlyExpression,buildLearningPlan,selectLevelReviews} from '../lib/learning-model.js';
 import {makePreparedPlan} from '../lib/prepared-plan.js';
+import {SUPPLEMENT_TARGET_KEYS} from '../lib/supplement-20261215-targets.js';
 const audit=JSON.parse(fs.readFileSync(new URL('../lib/descriptive-expressions.json',import.meta.url)));
 assert.equal(audit.length,1491);
-for(const phrase of audit){assert.equal(isLearningTarget(phrase),false,phrase);assert.equal(isLearningTarget(phrase.replace(/\s/gu,'')),false,phrase+' joined');}
+for(const phrase of audit){if(SUPPLEMENT_TARGET_KEYS.has(phrase.normalize('NFKC').replace(/\s/gu,'')))continue;assert.equal(isLearningTarget(phrase),false,phrase);assert.equal(isLearningTarget(phrase.replace(/\s/gu,'')),false,phrase+' joined');}
 for(const phrase of ['상징적 장치','상징적장치','상징적\u00a0장치','서술 관점','감정 표현','근거의 적절성','협상 결렬','성찰적 관점','성찰적관점','새로운 설명 구절'])assert.equal(isContextOnlyExpression(phrase),true);
 for(const word of ['상징','장치','서술','관점','표현','감정','격차','적응력','목적지','시행착오','책가방','역지사지','탄소 중립','먹이 사슬','발이 넓다','높임 표현','관용 표현','내적 갈등','글의 짜임','권력 분립','대의 민주주의','공정 거래','감각 기관','기체의 압력','독립 변인'])assert.equal(isLearningTarget(word),true,word+' retained');
 const core={w:'상징',d:'다른 뜻을 나타내는 구체적 대상',band:3,cat:'국어'},phrase={w:'상징적 장치',d:'다른 뜻을 나타내는 표현 장치',band:3,cat:'국어'};
