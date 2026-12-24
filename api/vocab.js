@@ -1,5 +1,5 @@
 import {isLearningTarget,calibratedWord,inTargetBand} from '../lib/learning-model.js';
-import {authoredCurriculum} from './authored-bank.js';
+import {authoredCurriculum,pausedNewWord} from './authored-bank.js';
 const SUPABASE_URL='https://qhqumfgbbsurgmlpyira.supabase.co';
 const SUPABASE_KEY='sb_publishable_c7R0cHF0-lY7D7MA9xJoog_x6BLpUMN';
 export default async function handler(req,res){
@@ -12,7 +12,7 @@ export default async function handler(req,res){
   const user=await auth.json(),body=req.body||{},count=Math.max(12,Math.min(30,Number(body.count)||24));
   const mode=body.mode==='diagnostic'?'diagnostic':'daily',band=Math.max(2,Math.min(9,Math.round(Number(body.band)||3)));
   const exclude=new Set(Array.isArray(body.exclude)?body.exclude.filter(x=>typeof x==='string'):[]);
-  const available=authoredCurriculum(user.id).map(row=>calibratedWord({w:row.word,d:row.definition,band:row.band,cat:row.domain,pair:row.confusion||'',contrast:row.contrast||'',example:row.example||'',source:'fixed'})).filter(w=>!exclude.has(w.w)&&w.band>=2&&isLearningTarget(w.w,w.cat,w.band));
+  const available=authoredCurriculum(user.id).map(row=>calibratedWord({w:row.word,d:row.definition,band:row.band,cat:row.domain,pair:row.confusion||'',contrast:row.contrast||'',example:row.example||'',source:'fixed'})).filter(w=>!exclude.has(w.w)&&!pausedNewWord(w.w)&&w.band>=2&&isLearningTarget(w.w,w.cat,w.band));
   let words=[];
   if(mode==='diagnostic'){
    const buckets=Array.from({length:8},(_,i)=>available.filter(w=>w.band===i+2));

@@ -4,7 +4,7 @@ import {waitUntil} from '@vercel/functions';
 import {BANK_COST_POLICY,templateOnlyQuestions,preflightNewTargets,supplyRequest,deduplicateSupplyRequests} from '../lib/server/bank-only-policy.js';
 import {makePreparedPlan,learnerSnapshot,generationItems,browserQuestion,passageKeys} from '../lib/prepared-plan.js';
 import {hydrateFromBank,withReservedHistory,bankCompatible} from '../lib/question-bank.js';
-import {authoredCurriculum,authoredQuestion,authoredAvailability} from './authored-bank.js';
+import {authoredCurriculum,authoredQuestion,authoredAvailability,pausedNewWord} from './authored-bank.js';
 import {offlineAuthoredEntry as authoredEntry} from '../lib/server/offline-bank-runtime.js';
 import {chooseGuidedReading} from '../lib/reading-exposure.js';
 import {levelWordOptions} from '../lib/distractor-variety.js';
@@ -77,8 +77,9 @@ export async function prepare(job,key,generate=generatePrepared,call=rpc,options
   &&job.payload.coveragePolicy===COVERAGE_POLICY&&job.payload.reviewPolicy===REVIEW_POLICY&&job.payload.engine===LEARNING_MODEL
   &&job.payload.questionPolicy===QUESTION_POLICY&&job.payload.selectionPolicy===SELECTION_POLICY&&job.payload.budget?.policy===DAILY_POLICY
   &&job.payload.snapshot===learnerSnapshot(job.learner)&&job.payload.plans?.length>0
-  &&job.payload.plans.every(p=>isLearningTarget(p.w?.w,p.w?.cat,p.w?.band)&&p.w.band===vocabularyBand(p.w)&&(p.review||isCoveragePlan(p)||inTargetBand(p.w,job.learner.difficulty)));
- const payload=recovering||canReuse?job.payload:makePreparedPlan(job.learner,job.catalog,curriculum,job.account,job.profile,{guided:options.guided,mastery:options.mastery,supplyPreference:reviewSupply(job,curriculum)});
+  &&job.payload.plans.every(p=>isLearningTarget(p.w?.w,p.w?.cat,p.w?.band)&&p.w.band===vocabularyBand(p.w)&&(p.review||isCoveragePlan(p)||inTargetBand(p.w,job.learner.difficulty)))
+  &&job.payload.plans.every(p=>p.review||!pausedNewWord(p.w?.w)||job.learner.words?.[p.w.w]?.seen||job.learner.words?.[p.w.w]?.introducedAt);
+ const payload=recovering||canReuse?job.payload:makePreparedPlan(job.learner,job.catalog,curriculum,job.account,job.profile,{guided:options.guided,mastery:options.mastery,supplyPreference:reviewSupply(job,curriculum),pausedNew:pausedNewWord});
  if(!recovering&&options.mastery)payload.masteryPolicy=SENTENCE_MASTERY_POLICY;
  const guided=payload.guidedPolicy===GUIDED_LEARNING_POLICY;
  const generationLearner=withReservedHistory(job.learner,job.reserved||[]);

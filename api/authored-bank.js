@@ -24,6 +24,12 @@ const previousRows=[...originalRows.filter(r=>!supplementalWords.has(r.word)&&!l
 const levelNineRows=JSON.parse(gunzipSync(Buffer.from(levelNineArchive,'base64')).toString('utf8'));
 const conceptRows=JSON.parse(gunzipSync(Buffer.from(conceptArchive,'base64')).toString('utf8'));
 const supplementWords=new Set(supplementRows.map(r=>r.word));
+// 2026-12-25: the 12/15 supplement batches (251 words) were generated from a
+// template and are not reviewed yet. They are no longer introduced as new
+// words; learners who already started one keep its reviews and records.
+export const SUPPLEMENT_PAUSE_POLICY='supplement-pause-20261225';
+export const pausedNewWord=word=>supplementWords.has(word);
+const pausedForLearner=(word,learner)=>supplementWords.has(word)&&!learner?.words?.[word]?.seen&&!learner?.words?.[word]?.introducedAt;
 const rows=[...previousRows.filter(r=>!levelFiveSixWords.has(r.word)&&!supplementWords.has(r.word)),...levelFiveSixRows.filter(r=>!supplementWords.has(r.word)),...levelNineRows.filter(r=>!supplementWords.has(r.word)),...supplementRows];
 export const choiceFeedbackStats=Object.freeze(enrichChoiceReasons([...rows,...conceptRows]));
 const feedbackRows=[...originalRows,...supplementalRows,...levelFourRows,...levelFiveSixRows,...levelNineRows,...conceptRows,...supplementRows];
@@ -123,12 +129,13 @@ export function authoredAvailability(learner,account,reserved=[]){
   const st=learner.words?.[row.word]||{},studied=!!(st.seen||st.introducedAt);
   const item={id:'availability',word:row.word,readerLevel:learner.difficulty,review:studied,firstLearning:!studied,usedPassageKeys:st.usedPassageKeys||[],previousContexts:st.problemHistory||[]};
   if(studied){if(['mc_usage','subjective_recall','subjective_use'].every(type=>authoredQuestion({...item,type},account,held)))review.add(row.word)}
-  else if(authoredQuestion({...item,type:'mc_usage'},account,held))fresh.add(row.word);
+  else if(!pausedForLearner(row.word,learner)&&authoredQuestion({...item,type:'mc_usage'},account,held))fresh.add(row.word);
  }
  return {review,fresh};
 }
 export function authoredEntry(plan,learner,account,reserved=[]){
  const st=learner.words?.[plan.w.w]||{};
+ if(!plan.review&&pausedForLearner(plan.w.w,learner))return null;
  const raw=authoredQuestion({id:plan.id,type:plan.type,word:plan.w.w,readerLevel:learner.difficulty,coveragePolicy:plan.coveragePolicy,review:!!plan.review,firstLearning:!!plan.firstLearning,needsCard:!!plan.needsCard,answerSlot:plan.answerSlot,usedPassageKeys:st.usedPassageKeys||[],previousContexts:st.problemHistory||[]},account,reserved.map(q=>({authored:q.authored,word:q.w?.w,signature:q.signature,context:q.ctx,options:(q.opts||[]).map(o=>({text:o.t}))})));
  if(!raw)return null;
  return {readerLevel:Number(learner.difficulty),supportLevel:plan.supportLevel||0,question:{w:plan.w,type:raw.type,taskDemand:plan.taskDemand,ctx:raw.context,q:raw.prompt,opts:raw.options.map(o=>({t:o.text,ok:o.correct,reason:o.reason||''})),acceptedAnswers:raw.acceptedAnswers,showTarget:raw.showTarget,open:raw.type.startsWith('subjective_'),hideWord:!raw.showTarget,label:raw.type==='subjective_recall'?'뜻 보고 떠올리기':raw.type==='subjective_use'?'내 문장 만들기':'뜻과 쓰임',answerForm:raw.answerForm,hints:raw.hints,feedbackCorrect:raw.feedbackCorrect,signature:raw.signature,learningCard:raw.learningCard,authored:raw.authored,semanticGraderRequired:raw.semanticGraderRequired,allowNaturalDerivations:raw.allowNaturalDerivations,validation:raw.validation,bankReaderLevel:Number(learner.difficulty),bankSupportLevel:plan.supportLevel||0}};

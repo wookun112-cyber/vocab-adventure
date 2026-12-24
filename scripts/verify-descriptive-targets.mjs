@@ -27,7 +27,7 @@ assert.ok(packet.plans.every(p=>p.w.w!==phrase.w));assert.equal(JSON.stringify(l
 // imported rows. It must not ask an AI provider to replace rejected phrases.
 const replies=[{word:'상징적장치',definition:'설명구',band:3,domain:'국어'},{word:'새로운 설명 구절',definition:'설명구',band:3,domain:'국어'},{word:'성찰적관점',definition:'설명구',band:3,domain:'국어'},{word:'상징',definition:core.d,band:3,domain:'국어'},{word:'시행착오',definition:'실패하며 방법을 찾음',band:3,domain:'국어'}];
 let authCalls=0;
-const ctx=vm.createContext({AbortSignal,AUTHORED_REVISION:authoredPolicy.AUTHORED_REVISION,authoredQuestionValid:authoredPolicy.authoredQuestionValid,sentenceUseQuestionValid,DELIVERY_POLICY,localPracticeQuestion,console,Map,Set,authoredCurriculum:()=>replies,
+const ctx=vm.createContext({AbortSignal,AUTHORED_REVISION:authoredPolicy.AUTHORED_REVISION,authoredQuestionValid:authoredPolicy.authoredQuestionValid,sentenceUseQuestionValid,DELIVERY_POLICY,localPracticeQuestion,console,Map,Set,authoredCurriculum:()=>replies,pausedNewWord:()=>false,
  fetch:async url=>{assert.ok(String(url).includes('/auth/'),'no paid generation request');authCalls++;return {ok:true,json:async()=>({id:authoredPolicy.AUTHORED_OWNER})}}});
 vm.runInContext(fs.readFileSync(new URL('../lib/learning-model.js',import.meta.url),'utf8').replace(/export /g,''),ctx);
 vm.runInContext(fs.readFileSync(new URL('../api/vocab.js',import.meta.url),'utf8').replace(/^import[^\n]+\n/gm,'').replace('export default ',''),ctx);
