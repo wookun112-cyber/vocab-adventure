@@ -2041,9 +2041,27 @@ async function gradeCurrent(dontKnow){
   }
  }
 }
+// 12.16.105: the server only checks that this question already exists in the
+// saved lesson. When the last cloud save already holds the identical lesson
+// entry, start grading at once and let the answer save continue in background
+// (the answer is already kept locally) instead of waiting 5-12 s for the large
+// learning document to be rewritten.
+function gradeAssignmentInCloud(job,profile){
+ const id=job?.payload?.assignmentId;
+ if(typeof id!=='string'||!cloudBaseline||!profile)return false;
+ const [lessonId,slot]=id.split(':');
+ const remote=cloudBaseline.users?.[profile]?.activeLesson,local=state.users?.[profile]?.activeLesson;
+ if(!remote||!local||remote.id!==lessonId||local.id!==lessonId)return false;
+ const find=l=>(l.ready||[]).find(e=>String(e?.[0])===slot);
+ const a=find(remote),b=find(local);
+ if(!a||!b||JSON.stringify(a)!==JSON.stringify(b))return false;
+ const index=Number(slot);
+ return JSON.stringify(remote.plans?.[index])===JSON.stringify(local.plans?.[index]);
+}
 async function requestGrade(job,timeout=25000,pollOnly=false){
  const account=authUser?.id,active=session;
- const needsSave=!pollOnly&&session?.gradingQueue?.some(pending=>pending.id===job.id);
+ let needsSave=!pollOnly&&session?.gradingQueue?.some(pending=>pending.id===job.id);
+ if(needsSave&&typeof gradeAssignmentInCloud==='function'&&gradeAssignmentInCloud(job,active?.profile)){needsSave=false;Promise.resolve().then(()=>cloudSave()).catch(()=>{})}
  const [{data},saved]=await Promise.all([
   withDeadline(sb.auth.getSession(),5000,'로그인 확인 지연'),
   needsSave?(typeof waitForGradeSave==='function'?waitForGradeSave(job):cloudSave()):Promise.resolve(true)

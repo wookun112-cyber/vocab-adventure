@@ -46,3 +46,6 @@ assert.equal(saveLoopFinished,true);
 assert.equal(await vm.runInContext('waitForGradeSave(savedJob)',saveContext),true,'already committed answer needs no new write');
 assert.equal(writes.length,2);
 console.log('Save-drain regression PASS: first committed answer releases grading while later background save remains in flight; no extra save for committed answers.');
+const savedLesson=fixture();let backgroundSaves=0;savedLesson.context.gradeAssignmentInCloud=()=>true;savedLesson.context.cloudSave=async()=>{backgroundSaves++;return true};
+assert.equal((await savedLesson.call()).score,1);assert.equal(savedLesson.saves,0,'already saved assignment must not wait for the large learning save');assert.equal(savedLesson.fetches,1);await new Promise(r=>setTimeout(r,0));assert.equal(backgroundSaves,1,'answer save still continues in background');
+console.log('Grade submission fast path verified: saved assignments grade without waiting, answer save continues in background.');
